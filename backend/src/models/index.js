@@ -12,6 +12,7 @@ const FavoriteLine = require('./FavoriteLine');
 const FavoriteStop = require('./FavoriteStop');
 const HistoryRecord = require('./HistoryRecord');
 const OneTimeCode = require('./OneTimeCode');
+const Vehicle = require('./Vehicle');
 
 Line.hasMany(LineRoute, { foreignKey: 'lineId', as: 'routes' });
 LineRoute.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
@@ -44,6 +45,12 @@ HistoryRecord.belongsTo(Stop, { foreignKey: 'stopId', as: 'stop' });
 User.hasMany(OneTimeCode, { foreignKey: 'userId', as: 'codes' });
 OneTimeCode.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
+Line.hasMany(Vehicle, { foreignKey: 'lineId', as: 'vehicles' });
+Vehicle.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
+
+LineRoute.hasMany(Vehicle, { foreignKey: 'lineRouteId', as: 'vehicles' });
+Vehicle.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+
 module.exports = {
   sequelize,
   Role,
@@ -57,4 +64,5 @@ module.exports = {
   FavoriteStop,
   HistoryRecord,
   OneTimeCode,
+  Vehicle,
 };
