@@ -6,4 +6,12 @@ async function list(req, res) {
   ok(res, vehicles, { total: vehicles.length });
 }
 
-module.exports = { list };
+async function updateLocation(req, res) {
+  const updated = await vehiclesService.updateVehicleLocation(
+    req.valid.params.id,
+    req.valid.body,
+  );
+  ok(res, updated);
+}
+
+module.exports = { list, updateLocation };

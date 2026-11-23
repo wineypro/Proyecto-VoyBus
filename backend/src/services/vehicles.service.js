@@ -1,5 +1,6 @@
-// Capa de servicios: consulta de vehículos en circulación (RED-03).
+// Capa de servicios: consulta y actualización de ubicación de vehículos (RED-03).
 const { Vehicle, Line, LineRoute } = require('../models');
+const AppError = require('../utils/AppError');
 
 async function listActiveVehicles({ lineId, lineRouteId } = {}) {
   const where = { status: 'in_service' };
@@ -34,4 +35,26 @@ async function listActiveVehicles({ lineId, lineRouteId } = {}) {
     }));
 }
 
-module.exports = { listActiveVehicles };
+async function updateVehicleLocation(id, { latitude, longitude }) {
+  const vehicle = await Vehicle.findByPk(id);
+  if (!vehicle) {
+    throw new AppError(404, 'VEHICLE_NOT_FOUND', 'El vehículo no existe');
+  }
+
+  await vehicle.update({
+    latitude,
+    longitude,
+    lastReportedAt: new Date(),
+  });
+
+  return {
+    id: vehicle.id,
+    code: vehicle.code,
+    plate: vehicle.plate,
+    latitude: vehicle.latitude,
+    longitude: vehicle.longitude,
+    lastReportedAt: vehicle.lastReportedAt,
+  };
+}
+
+module.exports = { listActiveVehicles, updateVehicleLocation };

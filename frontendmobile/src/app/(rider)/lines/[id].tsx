@@ -11,6 +11,7 @@ import {
 
 import { getLine } from '@/api/lines';
 import { addFavoriteLine, getMyFavorites, removeFavoriteLine } from '@/api/me';
+import { ActiveVehicle, getActiveVehicles } from '@/api/vehicles';
 import { useAuth } from '@/auth/AuthContext';
 import { RouteMap } from '@/components/RouteMap';
 import { useAsync } from '@/hooks/useAsync';
@@ -30,6 +31,10 @@ export default function LineDetailScreen() {
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [selectedStopId, setSelectedStopId] = useState<number | null>(null);
   const [isFavorite, setIsFavorite] = useState(false);
+  const [vehicles, setVehicles] = useState<ActiveVehicle[]>([]);
+
+  const routes = line?.routes ?? [];
+  const activeRoute = routes[selectedRouteIndex] ?? routes[0];
 
   useEffect(() => {
     if (!user) {
@@ -40,6 +45,38 @@ export default function LineDetailScreen() {
       .then((favs) => setIsFavorite(favs.lines.some((l) => l.id === lineId)))
       .catch(() => setIsFavorite(false));
   }, [lineId, user]);
+
+  // Consulta buses en circulación de esta línea y sentido cada 5 segundos (RED-03)
+  useEffect(() => {
+    if (!activeRoute) return;
+    let active = true;
+    const fetchVehicles = () => {
+      getActiveVehicles({ lineId, lineRouteId: activeRoute.id })
+        .then((list) => {
+          if (active) setVehicles(list);
+        })
+        .catch(() => {});
+    };
+    fetchVehicles();
+    const timer = setInterval(fetchVehicles, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [lineId, activeRoute?.id]);
+
+  const mapVehicles = useMemo(
+    () =>
+      vehicles.map((v) => ({
+        id: v.id,
+        code: v.code,
+        lineCode: v.lineCode,
+        color: v.lineColor,
+        latitude: v.latitude,
+        longitude: v.longitude,
+      })),
+    [vehicles],
+  );
 
   const toggleFavorite = async () => {
     if (!user) {
@@ -79,8 +116,6 @@ export default function LineDetailScreen() {
     );
   }
 
-  const routes = line.routes ?? [];
-  const activeRoute = routes[selectedRouteIndex] ?? routes[0];
   const isSuspended = line.status === 'suspended';
 
   return (
@@ -121,7 +156,6 @@ export default function LineDetailScreen() {
         <Text style={styles.text}>{t.lines.noRoutes}</Text>
       ) : (
         <>
-          <Text style={styles.sectionTitle}>{t.lines.directionsTitle}</Text>
           <View style={styles.tabsRow}>
             {routes.map((route, idx) => {
               const selected = idx === selectedRouteIndex;
@@ -142,6 +176,23 @@ export default function LineDetailScreen() {
             })}
           </View>
 
+          <View style={styles.mapHeaderRow}>
+            <Text style={styles.sectionTitle}>{t.lines.mapTitle}</Text>
+            <View style={styles.livePill}>
+              <Text style={styles.livePillText}>
+                🚌 {vehicles.length} en este sentido
+              </Text>
+            </View>
+          </View>
+
+          <RouteMap
+            stops={activeRoute.stops}
+            vehicles={mapVehicles}
+            lineColor={line.color}
+            selectedStopId={selectedStopId}
+            onSelectStop={(stop) => setSelectedStopId(stop.id)}
+          />
+
           <View style={styles.infoBox}>
             <Text style={styles.infoTitle}>{t.lines.scheduleTitle}</Text>
             <Text style={styles.infoText}>
@@ -151,15 +202,6 @@ export default function LineDetailScreen() {
               {t.lines.routeLabel} {activeRoute.origin} → {activeRoute.destination}
             </Text>
           </View>
-
-          <Text style={styles.sectionTitle}>{t.lines.mapTitle}</Text>
-          <Text style={styles.hintText}>{t.lines.mapInteractiveHint}</Text>
-          <RouteMap
-            stops={activeRoute.stops}
-            lineColor={line.color}
-            selectedStopId={selectedStopId}
-            onSelectStop={(stop) => setSelectedStopId(stop.id)}
-          />
 
           <Text style={styles.sectionTitle}>{t.lines.stopsTitle}</Text>
           {activeRoute.stops.map((stop) => {
@@ -265,15 +307,27 @@ const makeStyles = (colors: Palette) =>
       marginBottom: 14,
     },
     suspendedBannerText: { color: colors.onPrimary, fontWeight: '700', fontSize: 14 },
+    mapHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    livePill: {
+      backgroundColor: colors.primary,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 8,
+    },
+    livePillText: { color: colors.onPrimary, fontSize: 12, fontWeight: '700' },
     sectionTitle: {
       fontSize: 17,
       fontWeight: '700',
       color: colors.primary,
-      marginTop: 8,
-      marginBottom: 8,
+      marginTop: 4,
+      marginBottom: 4,
     },
-    hintText: { fontSize: 12, color: colors.text, marginBottom: 8 },
-    tabsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+    tabsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
     tabButton: {
       flex: 1,
       minWidth: 140,

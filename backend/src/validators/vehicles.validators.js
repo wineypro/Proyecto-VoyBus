@@ -5,4 +5,13 @@ const listVehiclesQuery = z.object({
   lineRouteId: z.coerce.number().int().positive().optional(),
 });
 
-module.exports = { listVehiclesQuery };
+const vehicleIdParams = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
+const updateLocationBody = z.object({
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
+});
+
+module.exports = { listVehiclesQuery, vehicleIdParams, updateLocationBody };
