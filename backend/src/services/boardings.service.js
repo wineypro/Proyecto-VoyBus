@@ -1,8 +1,8 @@
 // Capa de servicios: vinculación del pasajero con un vehículo (VIA-01).
-const { PassengerBoarding, Vehicle, Line, LineRoute } = require('../models');
+const { Op } = require('sequelize');
+const { PassengerBoarding, StopRequest, Vehicle, Line, LineRoute } = require('../models');
 const AppError = require('../utils/AppError');
 
-// Acepta códigos manuales ("BUS-01") o escaneados de QR ("VOYBUS:BUS-01")
 function normalizeVehicleCode(rawCode) {
   const clean = String(rawCode || '').trim().toUpperCase();
   if (clean.startsWith('VOYBUS:')) {
@@ -52,6 +52,22 @@ function serializeBoarding(b) {
     unlinkedAt: b.unlinkedAt,
     vehicle: serializeVehicle(b.vehicle),
   };
+}
+
+async function closePendingRequestsForBoarding(boardingId, closeReason) {
+  await StopRequest.update(
+    {
+      status: 'closed',
+      closeReason,
+      closedAt: new Date(),
+    },
+    {
+      where: {
+        boardingId,
+        status: { [Op.in]: ['sent', 'upcoming'] },
+      },
+    },
+  );
 }
 
 async function findActiveVehicleByCode(rawCode) {
@@ -106,9 +122,9 @@ async function getCurrentBoarding(passenger) {
 
   if (!boarding) return null;
 
-  // Si el vehículo terminó su viaje, la vinculación se cierra automáticamente
   if (!boarding.vehicle || boarding.vehicle.status !== 'in_service') {
     await boarding.update({ status: 'ended', unlinkedAt: new Date() });
+    await closePendingRequestsForBoarding(boarding.id, 'trip_ended');
     return null;
   }
 
@@ -154,6 +170,7 @@ async function unlinkCurrentBoarding(passenger) {
   }
 
   await boarding.update({ status: 'ended', unlinkedAt: new Date() });
+  await closePendingRequestsForBoarding(boarding.id, 'passenger_unlinked');
   return { id: boarding.id, status: 'ended', unlinkedAt: boarding.unlinkedAt };
 }
 

@@ -72,7 +72,7 @@ async function getGuestId(): Promise<string> {
   }
 }
 
-async function guestHeaders() {
+export async function guestHeaders() {
   const guestId = await getGuestId();
   return { 'x-guest-id': guestId };
 }
