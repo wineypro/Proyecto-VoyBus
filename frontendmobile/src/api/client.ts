@@ -19,7 +19,11 @@ export const setSessionToken = (token: string | null) => {
   sessionToken = token;
 };
 
-type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown };
+type Options = {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  headers?: Record<string, string>;
+};
 
 // ÚNICO lugar donde se hace fetch. Todas las funciones de src/api/ usan esta.
 // Devuelve directamente el campo "data" de la respuesta { data, meta }.
@@ -33,8 +37,14 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
       headers: {
         'Content-Type': 'application/json',
         ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+        ...(options.headers ?? {}),
       },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      body:
+        options.body === undefined
+          ? undefined
+          : typeof options.body === 'string'
+            ? options.body
+            : JSON.stringify(options.body),
       signal: controller.signal,
     });
 

@@ -8,7 +8,7 @@ import { t } from '@/i18n';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
-type ActiveTab = 'lines' | 'stops' | 'profile' | 'history' | 'account';
+type ActiveTab = 'lines' | 'stops' | 'trip' | 'profile' | 'history' | 'account';
 
 type Props = {
   active: ActiveTab;
@@ -31,7 +31,6 @@ export function RiderNav({ active, onNavigateAttempt }: Props) {
 
   return (
     <View style={styles.navBar}>
-      {/* Íconos claros de la barra de estado sobre la franja verde */}
       <StatusBar style="light" />
       <Pressable
         style={[styles.navTab, active === 'lines' && styles.navTabActive]}
@@ -48,6 +47,15 @@ export function RiderNav({ active, onNavigateAttempt }: Props) {
       >
         <Text style={[styles.navTabText, active === 'stops' && styles.navTabTextActive]}>
           {t.nav.stops}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        style={[styles.navTab, active === 'trip' && styles.navTabActive]}
+        onPress={() => navigateTo('trip', '/trip')}
+      >
+        <Text style={[styles.navTabText, active === 'trip' && styles.navTabTextActive]}>
+          Viajar
         </Text>
       </Pressable>
 
@@ -93,11 +101,8 @@ export function RiderNav({ active, onNavigateAttempt }: Props) {
 }
 
 const makeStyles = (colors: Palette) => {
-  // En el tema oscuro la franja es un verde profundo y el botón activo usa el verde primario.
   const dark = colors.header !== colors.primary;
   return StyleSheet.create({
-    // Franja verde recta de borde a borde. Las pantallas usan padding 20 y paddingTop 50,
-    // por eso los márgenes negativos: así la franja llega a los bordes y al tope.
     navBar: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -112,7 +117,7 @@ const makeStyles = (colors: Palette) => {
     },
     navTab: {
       flexGrow: 1,
-      minWidth: 68,
+      minWidth: 64,
       paddingVertical: 10,
       paddingHorizontal: 8,
       borderRadius: 10,
