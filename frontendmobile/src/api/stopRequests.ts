@@ -46,9 +46,11 @@ export type AvailableStopsResponse = {
   boardingId: number;
   vehicleId: number;
   currentSequence: number;
+  locationStale: boolean;
   vehicle: LiveVehiclePosition;
   stops: AvailableStopItem[];
   activeRequest: StopRequestItem | null;
+  latestRequest: StopRequestItem | null;
 };
 
 export async function getAvailableStops() {

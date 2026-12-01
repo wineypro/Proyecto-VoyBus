@@ -40,6 +40,20 @@ const STATUS_LABELS: Record<StopRequestItem['status'], string> = {
   closed: 'Cerrada',
 };
 
+const CLOSE_REASON_LABELS: Record<string, string> = {
+  stop_passed:
+    'El vehículo superó el paradero solicitado (esto no confirma que el bus se haya detenido).',
+  trip_ended: 'El recorrido del vehículo finalizó antes de llegar al paradero.',
+  passenger_unlinked: 'Te desvinculaste del vehículo.',
+};
+
+function formatTime(iso?: string | null) {
+  if (!iso) return 'Sin registro';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Sin registro';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
 export default function TripScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -59,18 +73,22 @@ export default function TripScreen() {
   const [tripEndedMsg, setTripEndedMsg] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  // Datos en vivo del viaje vinculado (mapa + paraderos disponibles + solicitud)
+  // Datos en vivo del viaje vinculado (mapa + paraderos + seguimiento VIA-03)
   const [liveVehicle, setLiveVehicle] = useState<LiveVehiclePosition | null>(null);
+  const [locationStale, setLocationStale] = useState(false);
   const [routeStops, setRouteStops] = useState<AvailableStopItem[]>([]);
   const [selectedStopId, setSelectedStopId] = useState<number | null>(null);
   const [activeRequest, setActiveRequest] = useState<StopRequestItem | null>(null);
+  const [latestRequest, setLatestRequest] = useState<StopRequestItem | null>(null);
 
   const clearBoardingState = useCallback(() => {
     setBoarding(null);
     setPreviewVehicle(null);
     setLiveVehicle(null);
+    setLocationStale(false);
     setRouteStops([]);
     setActiveRequest(null);
+    setLatestRequest(null);
     setSelectedStopId(null);
   }, []);
 
@@ -79,8 +97,11 @@ export default function TripScreen() {
       try {
         const res = await getAvailableStops();
         setLiveVehicle(res.vehicle);
+        setLocationStale(res.locationStale);
         setRouteStops(res.stops);
         setActiveRequest(res.activeRequest);
+        setLatestRequest(res.latestRequest);
+
         if (res.activeRequest) {
           setSelectedStopId(res.activeRequest.stopId);
         } else {
@@ -102,13 +123,16 @@ export default function TripScreen() {
           );
           return;
         }
-        if (!silent) {
-          setErrorMsg(
-            err instanceof Error
-              ? err.message
-              : 'No se pudieron cargar los paraderos del recorrido',
-          );
+        // Si se pierde la conexión durante el refresco, conservamos el último estado conocido
+        if (silent) {
+          setLocationStale(true);
+          return;
         }
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'No se pudieron cargar los paraderos del recorrido',
+        );
       }
     },
     [clearBoardingState],
@@ -137,12 +161,12 @@ export default function TripScreen() {
     loadCurrent();
   }, [loadCurrent, user?.id]);
 
-  // Refresco automático silencioso cada 5 segundos mientras el pasajero está a bordo
+  // Refresco automático silencioso cada 3 segundos mientras el pasajero está a bordo
   useEffect(() => {
     if (!boarding) return;
     const timer = setInterval(() => {
       loadStopsData(true);
-    }, 5000);
+    }, 3000);
     return () => clearInterval(timer);
   }, [boarding, loadStopsData]);
 
@@ -198,6 +222,7 @@ export default function TripScreen() {
     try {
       const created = await createStopRequest(selectedStopId);
       setActiveRequest(created);
+      setLatestRequest(created);
       setSuccessMsg(
         `Solicitud enviada para el paradero ${created.stop?.code ?? ''} ${created.stop?.name ?? ''}.`,
       );
@@ -280,6 +305,7 @@ export default function TripScreen() {
 
   const selectedStopObj = routeStops.find((s) => s.stopId === selectedStopId) ?? null;
   const lineColor = boarding?.vehicle.line?.color ?? colors.primary;
+  const hasAvailableStops = routeStops.some((s) => s.available);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -348,6 +374,18 @@ export default function TripScreen() {
             </View>
           </View>
 
+          {/* Aviso de información atrasada (VIA-03) */}
+          {locationStale && (
+            <View style={styles.staleBox}>
+              <Text style={styles.staleTitle}>Información atrasada</Text>
+              <Text style={styles.staleText}>
+                No se han recibido actualizaciones recientes de la ubicación del vehículo. Se
+                conserva el último estado conocido (último reporte:{' '}
+                {formatTime(liveVehicle?.lastReportedAt)}).
+              </Text>
+            </View>
+          )}
+
           {/* Mapa en vivo del recorrido y ubicación del bus */}
           {routeStops.length > 0 && (
             <View style={styles.mapCard}>
@@ -373,99 +411,143 @@ export default function TripScreen() {
             </View>
           )}
 
-          {/* Selección de destino y solicitud de parada (VIA-02) */}
+          {/* Seguimiento y solicitud de parada (VIA-02 y VIA-03) */}
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Solicitud de parada</Text>
+            <Text style={styles.sectionTitle}>Seguimiento de parada</Text>
 
             {activeRequest ? (
-              <View style={styles.requestSummaryBox}>
-                <View style={styles.statusPill}>
+              <View
+                style={[
+                  styles.requestSummaryBox,
+                  activeRequest.status === 'upcoming' && styles.requestUpcomingBox,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.statusPill,
+                    activeRequest.status === 'upcoming' && styles.statusPillUpcoming,
+                  ]}
+                >
                   <Text style={styles.statusPillText}>
                     Estado: {STATUS_LABELS[activeRequest.status]}
                   </Text>
                 </View>
+
                 <Text style={styles.requestStopTitle}>
                   {activeRequest.stopSequence}. {activeRequest.stop?.code} ·{' '}
                   {activeRequest.stop?.name}
                 </Text>
+
                 <Text style={styles.muted}>
-                  Tu aviso ya fue registrado para el conductor. Solo puedes mantener una solicitud
-                  pendiente por viaje.
+                  {activeRequest.status === 'upcoming'
+                    ? 'Tu paradero de destino es el siguiente del recorrido. Prepárate para bajar.'
+                    : 'El aviso quedó registrado para el conductor. El estado se actualizará automáticamente durante el recorrido.'}
                 </Text>
               </View>
             ) : (
               <>
-                <Text style={styles.muted}>
-                  Toca un paradero disponible en el mapa o en la lista para elegir dónde bajar. El
-                  recorrido se actualiza automáticamente.
-                </Text>
-
-                <View style={styles.stopsList}>
-                  {routeStops.map((stop) => {
-                    const isSelected = selectedStopId === stop.stopId;
-                    return (
-                      <Pressable
-                        key={stop.stopId}
-                        disabled={!stop.available}
-                        style={[
-                          styles.stopItem,
-                          stop.passed && styles.stopItemPassed,
-                          isSelected && styles.stopItemSelected,
-                        ]}
-                        onPress={() => {
-                          setErrorMsg(null);
-                          setSelectedStopId(stop.stopId);
-                        }}
-                      >
-                        <View
-                          style={[
-                            styles.seqBadge,
-                            stop.passed && styles.seqBadgePassed,
-                            isSelected && styles.seqBadgeSelected,
-                          ]}
-                        >
-                          <Text style={styles.seqText}>{stop.sequence}</Text>
-                        </View>
-                        <View style={styles.flex1}>
-                          <Text
-                            style={[styles.stopName, stop.passed && styles.stopNamePassed]}
-                          >
-                            {stop.code} · {stop.name}
-                          </Text>
-                          <Text style={styles.stopMeta}>
-                            {stop.passed
-                              ? 'Paradero superado'
-                              : isSelected
-                                ? 'Seleccionado como destino'
-                                : 'Disponible'}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                {selectedStopObj && (
-                  <View style={styles.selectedPreview}>
-                    <Text style={styles.infoLabel}>Destino elegido</Text>
-                    <Text style={styles.infoValue}>
-                      {selectedStopObj.sequence}. {selectedStopObj.code} · {selectedStopObj.name}
+                {latestRequest && latestRequest.status === 'closed' && (
+                  <View style={styles.requestClosedBox}>
+                    <View style={styles.statusPillClosed}>
+                      <Text style={styles.statusPillClosedText}>
+                        Estado: {STATUS_LABELS.closed}
+                      </Text>
+                    </View>
+                    <Text style={styles.requestStopTitle}>
+                      {latestRequest.stopSequence}. {latestRequest.stop?.code} ·{' '}
+                      {latestRequest.stop?.name}
+                    </Text>
+                    <Text style={styles.muted}>
+                      Motivo:{' '}
+                      {CLOSE_REASON_LABELS[latestRequest.closeReason ?? ''] ??
+                        'La solicitud fue cerrada.'}
                     </Text>
                   </View>
                 )}
 
-                <Pressable
-                  style={[
-                    styles.primaryBtn,
-                    (!selectedStopId || requestingStop) && styles.disabledBtn,
-                  ]}
-                  disabled={!selectedStopId || requestingStop}
-                  onPress={handleRequestStop}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    {requestingStop ? 'Enviando aviso...' : 'Solicitar parada'}
+                {hasAvailableStops ? (
+                  <>
+                    <Text style={styles.muted}>
+                      Toca un paradero disponible en el mapa o en la lista para elegir dónde
+                      bajar. El recorrido se actualiza automáticamente.
+                    </Text>
+
+                    <View style={styles.stopsList}>
+                      {routeStops.map((stop) => {
+                        const isSelected = selectedStopId === stop.stopId;
+                        return (
+                          <Pressable
+                            key={stop.stopId}
+                            disabled={!stop.available}
+                            style={[
+                              styles.stopItem,
+                              stop.passed && styles.stopItemPassed,
+                              isSelected && styles.stopItemSelected,
+                            ]}
+                            onPress={() => {
+                              setErrorMsg(null);
+                              setSelectedStopId(stop.stopId);
+                            }}
+                          >
+                            <View
+                              style={[
+                                styles.seqBadge,
+                                stop.passed && styles.seqBadgePassed,
+                                isSelected && styles.seqBadgeSelected,
+                              ]}
+                            >
+                              <Text style={styles.seqText}>{stop.sequence}</Text>
+                            </View>
+                            <View style={styles.flex1}>
+                              <Text
+                                style={[
+                                  styles.stopName,
+                                  stop.passed && styles.stopNamePassed,
+                                ]}
+                              >
+                                {stop.code} · {stop.name}
+                              </Text>
+                              <Text style={styles.stopMeta}>
+                                {stop.passed
+                                  ? 'Paradero superado'
+                                  : isSelected
+                                    ? 'Seleccionado como destino'
+                                    : 'Disponible'}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    {selectedStopObj && (
+                      <View style={styles.selectedPreview}>
+                        <Text style={styles.infoLabel}>Destino elegido</Text>
+                        <Text style={styles.infoValue}>
+                          {selectedStopObj.sequence}. {selectedStopObj.code} ·{' '}
+                          {selectedStopObj.name}
+                        </Text>
+                      </View>
+                    )}
+
+                    <Pressable
+                      style={[
+                        styles.primaryBtn,
+                        (!selectedStopId || requestingStop) && styles.disabledBtn,
+                      ]}
+                      disabled={!selectedStopId || requestingStop}
+                      onPress={handleRequestStop}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {requestingStop ? 'Enviando aviso...' : 'Solicitar parada'}
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <Text style={styles.muted}>
+                    No quedan paraderos posteriores disponibles en este recorrido.
                   </Text>
-                </Pressable>
+                )}
               </>
             )}
           </View>
@@ -600,6 +682,16 @@ const makeStyles = (colors: Palette) =>
     },
     tripEndedTitle: { color: colors.onPrimary, fontWeight: '700', fontSize: 15 },
     tripEndedText: { color: colors.onPrimary, fontSize: 13 },
+    staleBox: {
+      backgroundColor: colors.white,
+      borderWidth: 1,
+      borderColor: colors.accent,
+      padding: 12,
+      borderRadius: 12,
+      gap: 4,
+    },
+    staleTitle: { color: colors.accent, fontWeight: '700', fontSize: 14 },
+    staleText: { color: colors.text, fontSize: 12 },
     errorBox: {
       backgroundColor: colors.error,
       padding: 12,
@@ -753,6 +845,18 @@ const makeStyles = (colors: Palette) =>
       borderColor: colors.primary,
       gap: 8,
     },
+    requestUpcomingBox: {
+      borderColor: colors.accent,
+      borderWidth: 2,
+    },
+    requestClosedBox: {
+      backgroundColor: colors.background,
+      padding: 14,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: colors.secondary,
+      gap: 6,
+    },
     statusPill: {
       alignSelf: 'flex-start',
       backgroundColor: colors.primary,
@@ -760,6 +864,17 @@ const makeStyles = (colors: Palette) =>
       paddingVertical: 4,
       borderRadius: 8,
     },
+    statusPillUpcoming: {
+      backgroundColor: colors.accent,
+    },
     statusPillText: { color: colors.onPrimary, fontSize: 12, fontWeight: '700' },
+    statusPillClosed: {
+      alignSelf: 'flex-start',
+      backgroundColor: colors.secondary,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 8,
+    },
+    statusPillClosedText: { color: colors.text, fontSize: 12, fontWeight: '700' },
     requestStopTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
   });
