@@ -1,4 +1,4 @@
-// Capa de servicios: selección de destino y solicitud digital de parada (VIA-02).
+// Capa de servicios: selección de destino, solicitud y seguimiento de parada (VIA-02 y VIA-03).
 const { Op } = require('sequelize');
 const {
   PassengerBoarding,
@@ -10,12 +10,20 @@ const {
 } = require('../models');
 const AppError = require('../utils/AppError');
 
+const STALE_LOCATION_MS = 20 * 1000;
+
 function passengerWhere({ userId, guestId }) {
   return userId ? { userId, status: 'active' } : { guestId, status: 'active' };
 }
 
 function passengerAnyWhere({ userId, guestId }) {
   return userId ? { userId } : { guestId };
+}
+
+function isLocationStale(lastReportedAt) {
+  if (!lastReportedAt) return true;
+  const elapsed = Date.now() - new Date(lastReportedAt).getTime();
+  return elapsed > STALE_LOCATION_MS;
 }
 
 // Determina el paradero más cercano al vehículo para saber cuáles ya fueron superados
@@ -37,6 +45,29 @@ function findCurrentVehicleSequence(vehicle, orderedRouteStops) {
   }
 
   return closest.sequence;
+}
+
+// Actualiza automáticamente el estado de la solicitud según el avance del vehículo (VIA-03)
+async function syncRequestStatus(stopRequest, currentSequence) {
+  if (!stopRequest) return null;
+  if (stopRequest.status !== 'sent' && stopRequest.status !== 'upcoming') {
+    return stopRequest;
+  }
+
+  if (currentSequence >= stopRequest.stopSequence) {
+    await stopRequest.update({
+      status: 'closed',
+      closeReason: 'stop_passed',
+      closedAt: new Date(),
+    });
+  } else if (
+    currentSequence === stopRequest.stopSequence - 1 &&
+    stopRequest.status !== 'upcoming'
+  ) {
+    await stopRequest.update({ status: 'upcoming' });
+  }
+
+  return stopRequest;
 }
 
 function serializeStopRequest(sr) {
@@ -120,15 +151,24 @@ async function getAvailableStops(passenger) {
   const boarding = await getActiveBoardingOrThrow(passenger);
   const routeStops = await getOrderedRouteStops(boarding.lineRouteId);
   const currentSequence = findCurrentVehicleSequence(boarding.vehicle, routeStops);
+  const locationStale = isLocationStale(boarding.vehicle.lastReportedAt);
 
-  const pendingRequest = await StopRequest.findOne({
-    where: {
-      boardingId: boarding.id,
-      status: { [Op.in]: ['sent', 'upcoming'] },
-    },
+  const latestRecord = await StopRequest.findOne({
+    where: { boardingId: boarding.id },
     include: [{ model: Stop, as: 'stop' }],
     order: [['requestedAt', 'DESC']],
   });
+
+  if (latestRecord) {
+    await syncRequestStatus(latestRecord, currentSequence);
+  }
+
+  const latestSerialized = latestRecord ? serializeStopRequest(latestRecord) : null;
+  const activeRequest =
+    latestSerialized &&
+    (latestSerialized.status === 'sent' || latestSerialized.status === 'upcoming')
+      ? latestSerialized
+      : null;
 
   const stops = routeStops
     .filter((rs) => rs.stop)
@@ -147,6 +187,7 @@ async function getAvailableStops(passenger) {
     boardingId: boarding.id,
     vehicleId: boarding.vehicleId,
     currentSequence,
+    locationStale,
     vehicle: {
       id: boarding.vehicle.id,
       code: boarding.vehicle.code,
@@ -157,48 +198,58 @@ async function getAvailableStops(passenger) {
       lastReportedAt: boarding.vehicle.lastReportedAt,
     },
     stops,
-    activeRequest: pendingRequest ? serializeStopRequest(pendingRequest) : null,
+    activeRequest,
+    latestRequest: latestSerialized,
   };
 }
 
 async function getCurrentRequest(passenger) {
   const boarding = await PassengerBoarding.findOne({
     where: passengerWhere(passenger),
+    include: [{ model: Vehicle, as: 'vehicle' }],
     order: [['linkedAt', 'DESC']],
   });
-  if (!boarding) return null;
+  if (!boarding || !boarding.vehicle) return null;
 
-  const pendingRequest = await StopRequest.findOne({
-    where: {
-      boardingId: boarding.id,
-      status: { [Op.in]: ['sent', 'upcoming'] },
-    },
+  const latestRecord = await StopRequest.findOne({
+    where: { boardingId: boarding.id },
     include: [{ model: Stop, as: 'stop' }],
     order: [['requestedAt', 'DESC']],
   });
+  if (!latestRecord) return null;
 
-  return pendingRequest ? serializeStopRequest(pendingRequest) : null;
+  const routeStops = await getOrderedRouteStops(boarding.lineRouteId);
+  const currentSequence = findCurrentVehicleSequence(boarding.vehicle, routeStops);
+  await syncRequestStatus(latestRecord, currentSequence);
+
+  return serializeStopRequest(latestRecord);
 }
 
 async function createStopRequest(passenger, stopId) {
   const boarding = await getActiveBoardingOrThrow(passenger);
+  const routeStops = await getOrderedRouteStops(boarding.lineRouteId);
+  const currentSequence = findCurrentVehicleSequence(boarding.vehicle, routeStops);
 
+  // Sincroniza cualquier solicitud previa antes de validar duplicados
   const existing = await StopRequest.findOne({
     where: {
       boardingId: boarding.id,
       status: { [Op.in]: ['sent', 'upcoming'] },
     },
+    order: [['requestedAt', 'DESC']],
   });
 
   if (existing) {
-    throw new AppError(
-      409,
-      'STOP_REQUEST_ALREADY_EXISTS',
-      'Ya tienes una solicitud de parada pendiente en este viaje',
-    );
+    await syncRequestStatus(existing, currentSequence);
+    if (existing.status === 'sent' || existing.status === 'upcoming') {
+      throw new AppError(
+        409,
+        'STOP_REQUEST_ALREADY_EXISTS',
+        'Ya tienes una solicitud de parada pendiente en este viaje',
+      );
+    }
   }
 
-  const routeStops = await getOrderedRouteStops(boarding.lineRouteId);
   const target = routeStops.find((rs) => rs.stopId === stopId && rs.stop);
 
   if (!target) {
@@ -209,7 +260,6 @@ async function createStopRequest(passenger, stopId) {
     );
   }
 
-  const currentSequence = findCurrentVehicleSequence(boarding.vehicle, routeStops);
   if (target.sequence <= currentSequence) {
     throw new AppError(
       409,

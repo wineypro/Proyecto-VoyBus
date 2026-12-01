@@ -9,6 +9,8 @@ const {
   StopRequest,
 } = require('../models');
 
+const STEP_INTERVAL_MS = 8000;
+
 function findClosestStopIndex(vehicle, stops) {
   let closestIdx = 0;
   let minDistSq = Infinity;
@@ -110,14 +112,13 @@ async function startSimulation() {
     .filter(Boolean);
 
   console.log(
-    `Simulando recorridos independientes de ${tracks.length} buses (Ctrl + C para detener)...`,
+    `Simulando recorridos independientes de ${tracks.length} buses cada ${STEP_INTERVAL_MS / 1000}s (Ctrl + C para detener)...`,
   );
 
   setInterval(async () => {
     for (const track of tracks) {
       let currentRoute = track.routes[track.routeIndex];
 
-      // Si en el ciclo anterior terminó su recorrido, ahora inicia uno nuevo en el sentido opuesto
       if (track.readyForNextTrip) {
         if (track.routes.length > 1) {
           track.routeIndex = (track.routeIndex + 1) % track.routes.length;
@@ -143,7 +144,6 @@ async function startSimulation() {
         lastReportedAt: new Date(),
       });
 
-      // Al alcanzar el paradero final, se cierra el recorrido y se desvincula a todos los pasajeros
       if (track.stopIndex === currentRoute.stops.length - 1) {
         const unlinkedCount = await closeTripBoardings(track.vehicle.id, currentRoute.id);
         track.readyForNextTrip = true;
@@ -153,7 +153,7 @@ async function startSimulation() {
       }
     }
     console.log(`[${new Date().toLocaleTimeString()}] Posiciones actualizadas`);
-  }, 4000);
+  }, STEP_INTERVAL_MS);
 }
 
 startSimulation().catch((err) => {
