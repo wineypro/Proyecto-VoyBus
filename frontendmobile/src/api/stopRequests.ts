@@ -32,10 +32,21 @@ export type StopRequestItem = {
   } | null;
 };
 
+export type LiveVehiclePosition = {
+  id: number;
+  code: string;
+  lineCode: string;
+  lineColor: string;
+  latitude: number;
+  longitude: number;
+  lastReportedAt: string;
+};
+
 export type AvailableStopsResponse = {
   boardingId: number;
   vehicleId: number;
   currentSequence: number;
+  vehicle: LiveVehiclePosition;
   stops: AvailableStopItem[];
   activeRequest: StopRequestItem | null;
 };

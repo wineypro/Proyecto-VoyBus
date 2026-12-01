@@ -4,6 +4,7 @@ const {
   PassengerBoarding,
   StopRequest,
   Vehicle,
+  Line,
   RouteStop,
   Stop,
 } = require('../models');
@@ -11,6 +12,10 @@ const AppError = require('../utils/AppError');
 
 function passengerWhere({ userId, guestId }) {
   return userId ? { userId, status: 'active' } : { guestId, status: 'active' };
+}
+
+function passengerAnyWhere({ userId, guestId }) {
+  return userId ? { userId } : { guestId };
 }
 
 // Determina el paradero más cercano al vehículo para saber cuáles ya fueron superados
@@ -61,15 +66,42 @@ function serializeStopRequest(sr) {
 async function getActiveBoardingOrThrow(passenger) {
   const boarding = await PassengerBoarding.findOne({
     where: passengerWhere(passenger),
-    include: [{ model: Vehicle, as: 'vehicle' }],
+    include: [
+      {
+        model: Vehicle,
+        as: 'vehicle',
+        include: [{ model: Line, as: 'line' }],
+      },
+    ],
     order: [['linkedAt', 'DESC']],
   });
 
-  if (!boarding || !boarding.vehicle || boarding.vehicle.status !== 'in_service') {
+  if (!boarding) {
+    const lastBoarding = await PassengerBoarding.findOne({
+      where: passengerAnyWhere(passenger),
+      order: [['linkedAt', 'DESC']],
+    });
+
+    if (lastBoarding && lastBoarding.status === 'ended') {
+      throw new AppError(
+        409,
+        'TRIP_ENDED',
+        'Fin de recorrido: el vehículo llegó al paradero final y tu vinculación fue cerrada automáticamente.',
+      );
+    }
+
     throw new AppError(
       404,
       'NO_ACTIVE_BOARDING',
       'Debes estar vinculado a un vehículo en servicio para solicitar una parada',
+    );
+  }
+
+  if (!boarding.vehicle || boarding.vehicle.status !== 'in_service') {
+    throw new AppError(
+      409,
+      'TRIP_ENDED',
+      'Fin de recorrido: el vehículo finalizó su servicio y tu vinculación fue cerrada.',
     );
   }
 
@@ -115,6 +147,15 @@ async function getAvailableStops(passenger) {
     boardingId: boarding.id,
     vehicleId: boarding.vehicleId,
     currentSequence,
+    vehicle: {
+      id: boarding.vehicle.id,
+      code: boarding.vehicle.code,
+      lineCode: boarding.vehicle.line ? boarding.vehicle.line.code : 'BUS',
+      lineColor: boarding.vehicle.line ? boarding.vehicle.line.color : '#28A778',
+      latitude: boarding.vehicle.latitude,
+      longitude: boarding.vehicle.longitude,
+      lastReportedAt: boarding.vehicle.lastReportedAt,
+    },
     stops,
     activeRequest: pendingRequest ? serializeStopRequest(pendingRequest) : null,
   };
@@ -142,7 +183,6 @@ async function getCurrentRequest(passenger) {
 async function createStopRequest(passenger, stopId) {
   const boarding = await getActiveBoardingOrThrow(passenger);
 
-  // Regla VIA-02: solo una solicitud pendiente por viaje por pasajero
   const existing = await StopRequest.findOne({
     where: {
       boardingId: boarding.id,

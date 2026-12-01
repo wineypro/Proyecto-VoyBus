@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,13 +19,16 @@ import {
   lookupVehicleByCode,
   unlinkCurrentBoarding,
 } from '@/api/boardings';
+import { ApiError } from '@/api/client';
 import {
   AvailableStopItem,
+  LiveVehiclePosition,
   StopRequestItem,
   createStopRequest,
   getAvailableStops,
 } from '@/api/stopRequests';
 import { useAuth } from '@/auth/AuthContext';
+import { OsmMap } from '@/components/OsmMap';
 import { QrScannerModal } from '@/components/QrScannerModal';
 import { RiderNav } from '@/components/RiderNav';
 import { useTheme } from '@/theme/ThemeContext';
@@ -41,46 +43,76 @@ const STATUS_LABELS: Record<StopRequestItem['status'], string> = {
 export default function TripScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const router = useRouter();
   const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [confirmingBoarding, setConfirmingBoarding] = useState(false);
+  const [unlinking, setUnlinking] = useState(false);
+  const [requestingStop, setRequestingStop] = useState(false);
+
   const [boarding, setBoarding] = useState<ActiveBoarding | null>(null);
   const [codeInput, setCodeInput] = useState('');
   const [previewVehicle, setPreviewVehicle] = useState<BoardingVehicle | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [tripEndedMsg, setTripEndedMsg] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  // Estados de VIA-02 (paraderos disponibles y solicitud de parada)
-  const [stopsLoading, setStopsLoading] = useState(false);
+  // Datos en vivo del viaje vinculado (mapa + paraderos disponibles + solicitud)
+  const [liveVehicle, setLiveVehicle] = useState<LiveVehiclePosition | null>(null);
   const [routeStops, setRouteStops] = useState<AvailableStopItem[]>([]);
   const [selectedStopId, setSelectedStopId] = useState<number | null>(null);
   const [activeRequest, setActiveRequest] = useState<StopRequestItem | null>(null);
 
-  const loadStopsData = useCallback(async () => {
-    setStopsLoading(true);
-    try {
-      const res = await getAvailableStops();
-      setRouteStops(res.stops);
-      setActiveRequest(res.activeRequest);
-      if (res.activeRequest) {
-        setSelectedStopId(res.activeRequest.stopId);
-      } else {
-        setSelectedStopId((prev) => {
-          const stillAvailable = res.stops.some((s) => s.stopId === prev && s.available);
-          return stillAvailable ? prev : null;
-        });
-      }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'No se pudieron cargar los paraderos del recorrido',
-      );
-    } finally {
-      setStopsLoading(false);
-    }
+  const clearBoardingState = useCallback(() => {
+    setBoarding(null);
+    setPreviewVehicle(null);
+    setLiveVehicle(null);
+    setRouteStops([]);
+    setActiveRequest(null);
+    setSelectedStopId(null);
   }, []);
+
+  const loadStopsData = useCallback(
+    async (silent = false) => {
+      try {
+        const res = await getAvailableStops();
+        setLiveVehicle(res.vehicle);
+        setRouteStops(res.stops);
+        setActiveRequest(res.activeRequest);
+        if (res.activeRequest) {
+          setSelectedStopId(res.activeRequest.stopId);
+        } else {
+          setSelectedStopId((prev) => {
+            const stillAvailable = res.stops.some((s) => s.stopId === prev && s.available);
+            return stillAvailable ? prev : null;
+          });
+        }
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          (err.code === 'TRIP_ENDED' || err.code === 'NO_ACTIVE_BOARDING')
+        ) {
+          clearBoardingState();
+          setSuccessMsg(null);
+          setErrorMsg(null);
+          setTripEndedMsg(
+            'Fin de recorrido: el vehículo llegó al paradero final y tu vinculación fue cerrada automáticamente.',
+          );
+          return;
+        }
+        if (!silent) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'No se pudieron cargar los paraderos del recorrido',
+          );
+        }
+      }
+    },
+    [clearBoardingState],
+  );
 
   const loadCurrent = useCallback(async () => {
     setLoading(true);
@@ -89,22 +121,30 @@ export default function TripScreen() {
       const current = await getCurrentBoarding();
       setBoarding(current);
       if (current) {
-        await loadStopsData();
+        setTripEndedMsg(null);
+        await loadStopsData(false);
       } else {
-        setRouteStops([]);
-        setActiveRequest(null);
-        setSelectedStopId(null);
+        clearBoardingState();
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo consultar tu viaje actual');
     } finally {
       setLoading(false);
     }
-  }, [loadStopsData]);
+  }, [clearBoardingState, loadStopsData]);
 
   useEffect(() => {
     loadCurrent();
   }, [loadCurrent, user?.id]);
+
+  // Refresco automático silencioso cada 5 segundos mientras el pasajero está a bordo
+  useEffect(() => {
+    if (!boarding) return;
+    const timer = setInterval(() => {
+      loadStopsData(true);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [boarding, loadStopsData]);
 
   const handleLookup = async (rawCode: string) => {
     const clean = rawCode.trim();
@@ -112,9 +152,10 @@ export default function TripScreen() {
       setErrorMsg('Ingresa el código del vehículo o escanea su QR.');
       return;
     }
-    setSubmitting(true);
+    setLookingUp(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setTripEndedMsg(null);
     try {
       const vehicle = await lookupVehicleByCode(clean);
       setPreviewVehicle(vehicle);
@@ -123,25 +164,26 @@ export default function TripScreen() {
       setPreviewVehicle(null);
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo validar el código');
     } finally {
-      setSubmitting(false);
+      setLookingUp(false);
     }
   };
 
   const handleConfirmBoarding = async () => {
     if (!previewVehicle) return;
-    setSubmitting(true);
+    setConfirmingBoarding(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setTripEndedMsg(null);
     try {
       const created = await createBoarding(previewVehicle.code);
       setBoarding(created);
       setPreviewVehicle(null);
       setCodeInput('');
-      await loadStopsData();
+      await loadStopsData(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo completar la vinculación');
     } finally {
-      setSubmitting(false);
+      setConfirmingBoarding(false);
     }
   };
 
@@ -150,7 +192,7 @@ export default function TripScreen() {
       setErrorMsg('Selecciona un paradero disponible antes de solicitar la parada.');
       return;
     }
-    setSubmitting(true);
+    setRequestingStop(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
@@ -160,27 +202,33 @@ export default function TripScreen() {
         `Solicitud enviada para el paradero ${created.stop?.code ?? ''} ${created.stop?.name ?? ''}.`,
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No se pudo enviar la solicitud de parada');
+      if (err instanceof ApiError && err.code === 'TRIP_ENDED') {
+        clearBoardingState();
+        setTripEndedMsg(
+          'Fin de recorrido: el vehículo llegó al paradero final y tu vinculación fue cerrada automáticamente.',
+        );
+        return;
+      }
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo enviar la solicitud de parada',
+      );
     } finally {
-      setSubmitting(false);
+      setRequestingStop(false);
     }
   };
 
   const executeUnlink = async () => {
-    setSubmitting(true);
+    setUnlinking(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setTripEndedMsg(null);
     try {
       await unlinkCurrentBoarding();
-      setBoarding(null);
-      setPreviewVehicle(null);
-      setRouteStops([]);
-      setActiveRequest(null);
-      setSelectedStopId(null);
+      clearBoardingState();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo finalizar la vinculación');
     } finally {
-      setSubmitting(false);
+      setUnlinking(false);
     }
   };
 
@@ -200,7 +248,38 @@ export default function TripScreen() {
     ]);
   };
 
+  const mapMarkers = useMemo(
+    () =>
+      routeStops.map((s) => ({
+        id: s.stopId,
+        label: String(s.sequence),
+        latitude: s.latitude,
+        longitude: s.longitude,
+      })),
+    [routeStops],
+  );
+
+  const mapPath = useMemo(
+    () => routeStops.map((s) => ({ latitude: s.latitude, longitude: s.longitude })),
+    [routeStops],
+  );
+
+  const mapVehicles = useMemo(() => {
+    if (!liveVehicle) return [];
+    return [
+      {
+        id: liveVehicle.id,
+        code: liveVehicle.code,
+        lineCode: liveVehicle.lineCode,
+        color: liveVehicle.lineColor,
+        latitude: liveVehicle.latitude,
+        longitude: liveVehicle.longitude,
+      },
+    ];
+  }, [liveVehicle]);
+
   const selectedStopObj = routeStops.find((s) => s.stopId === selectedStopId) ?? null;
+  const lineColor = boarding?.vehicle.line?.color ?? colors.primary;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -212,6 +291,13 @@ export default function TripScreen() {
           ? `Sesión activa: ${user.name}`
           : 'Modo invitado: puedes vincularte a un vehículo sin iniciar sesión.'}
       </Text>
+
+      {tripEndedMsg && (
+        <View style={styles.tripEndedBox}>
+          <Text style={styles.tripEndedTitle}>Fin de recorrido</Text>
+          <Text style={styles.tripEndedText}>{tripEndedMsg}</Text>
+        </View>
+      )}
 
       {errorMsg && (
         <View style={styles.errorBox}>
@@ -232,19 +318,10 @@ export default function TripScreen() {
         </View>
       ) : boarding ? (
         <View style={styles.sectionGap}>
-          {/* Tarjeta del vehículo vinculado (VIA-01) */}
+          {/* Encabezado compacto del vehículo vinculado */}
           <View style={styles.card}>
-            <View style={styles.activeBadge}>
-              <Text style={styles.activeBadgeText}>Vinculado a bordo</Text>
-            </View>
-
             <View style={styles.vehicleRow}>
-              <View
-                style={[
-                  styles.lineBadge,
-                  { backgroundColor: boarding.vehicle.line?.color ?? colors.primary },
-                ]}
-              >
+              <View style={[styles.lineBadge, { backgroundColor: lineColor }]}>
                 <Text style={styles.lineBadgeText}>
                   {boarding.vehicle.line?.code ?? 'BUS'}
                 </Text>
@@ -254,52 +331,51 @@ export default function TripScreen() {
                   {boarding.vehicle.code} · {boarding.vehicle.plate}
                 </Text>
                 <Text style={styles.cardSub}>
-                  {boarding.vehicle.line?.name ?? 'Línea activa'}
+                  {boarding.vehicle.route
+                    ? boarding.vehicle.route.direction
+                    : boarding.vehicle.line?.name}
                 </Text>
               </View>
-            </View>
-
-            {boarding.vehicle.route && (
-              <View style={styles.infoBlock}>
-                <Text style={styles.infoLabel}>Sentido del recorrido</Text>
-                <Text style={styles.infoValue}>{boarding.vehicle.route.direction}</Text>
-                <Text style={styles.infoMuted}>
-                  {boarding.vehicle.route.origin} → {boarding.vehicle.route.destination}
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.actionsRow}>
-              {boarding.vehicle.line && (
-                <Pressable
-                  style={[styles.secondaryBtn, styles.flex1]}
-                  onPress={() => router.push(`./lines/${boarding.vehicle.line!.id}`)}
-                >
-                  <Text style={styles.secondaryBtnText}>Ver en mapa</Text>
-                </Pressable>
-              )}
               <Pressable
-                style={[styles.dangerBtn, styles.flex1, submitting && styles.disabledBtn]}
-                disabled={submitting}
+                style={[styles.dangerBtnCompact, unlinking && styles.disabledBtn]}
+                disabled={unlinking}
                 onPress={handleUnlinkPress}
               >
                 <Text style={styles.dangerBtnText}>
-                  {submitting ? 'Saliendo...' : 'Desvincularme'}
+                  {unlinking ? 'Saliendo...' : 'Desvincularme'}
                 </Text>
               </Pressable>
             </View>
           </View>
 
-          {/* Sección de selección de destino y solicitud de parada (VIA-02) */}
-          <View style={styles.card}>
-            <View style={styles.cardHeaderRow}>
-              <Text style={styles.sectionTitle}>Solicitud de parada</Text>
-              <Pressable onPress={loadStopsData} disabled={stopsLoading}>
-                <Text style={styles.refreshLink}>
-                  {stopsLoading ? 'Actualizando...' : 'Actualizar'}
-                </Text>
-              </Pressable>
+          {/* Mapa en vivo del recorrido y ubicación del bus */}
+          {routeStops.length > 0 && (
+            <View style={styles.mapCard}>
+              <OsmMap
+                height={340}
+                markers={mapMarkers}
+                vehicles={mapVehicles}
+                path={mapPath}
+                pathColor={lineColor}
+                markerColor={lineColor}
+                selectedColor={colors.accent}
+                textColor={colors.text}
+                selectedId={selectedStopId}
+                onSelect={(stopId) => {
+                  if (activeRequest) return;
+                  const target = routeStops.find((s) => s.stopId === stopId);
+                  if (target && target.available) {
+                    setErrorMsg(null);
+                    setSelectedStopId(stopId);
+                  }
+                }}
+              />
             </View>
+          )}
+
+          {/* Selección de destino y solicitud de parada (VIA-02) */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Solicitud de parada</Text>
 
             {activeRequest ? (
               <View style={styles.requestSummaryBox}>
@@ -320,61 +396,54 @@ export default function TripScreen() {
             ) : (
               <>
                 <Text style={styles.muted}>
-                  Elige el paradero donde deseas bajar. Solo están habilitados los paraderos que el
-                  vehículo aún no ha superado.
+                  Toca un paradero disponible en el mapa o en la lista para elegir dónde bajar. El
+                  recorrido se actualiza automáticamente.
                 </Text>
 
-                {stopsLoading && routeStops.length === 0 ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : (
-                  <View style={styles.stopsList}>
-                    {routeStops.map((stop) => {
-                      const isSelected = selectedStopId === stop.stopId;
-                      return (
-                        <Pressable
-                          key={stop.stopId}
-                          disabled={!stop.available}
+                <View style={styles.stopsList}>
+                  {routeStops.map((stop) => {
+                    const isSelected = selectedStopId === stop.stopId;
+                    return (
+                      <Pressable
+                        key={stop.stopId}
+                        disabled={!stop.available}
+                        style={[
+                          styles.stopItem,
+                          stop.passed && styles.stopItemPassed,
+                          isSelected && styles.stopItemSelected,
+                        ]}
+                        onPress={() => {
+                          setErrorMsg(null);
+                          setSelectedStopId(stop.stopId);
+                        }}
+                      >
+                        <View
                           style={[
-                            styles.stopItem,
-                            stop.passed && styles.stopItemPassed,
-                            isSelected && styles.stopItemSelected,
+                            styles.seqBadge,
+                            stop.passed && styles.seqBadgePassed,
+                            isSelected && styles.seqBadgeSelected,
                           ]}
-                          onPress={() => {
-                            setErrorMsg(null);
-                            setSelectedStopId(stop.stopId);
-                          }}
                         >
-                          <View
-                            style={[
-                              styles.seqBadge,
-                              stop.passed && styles.seqBadgePassed,
-                              isSelected && styles.seqBadgeSelected,
-                            ]}
+                          <Text style={styles.seqText}>{stop.sequence}</Text>
+                        </View>
+                        <View style={styles.flex1}>
+                          <Text
+                            style={[styles.stopName, stop.passed && styles.stopNamePassed]}
                           >
-                            <Text style={styles.seqText}>{stop.sequence}</Text>
-                          </View>
-                          <View style={styles.flex1}>
-                            <Text
-                              style={[
-                                styles.stopName,
-                                stop.passed && styles.stopNamePassed,
-                              ]}
-                            >
-                              {stop.code} · {stop.name}
-                            </Text>
-                            <Text style={styles.stopMeta}>
-                              {stop.passed
-                                ? 'Paradero superado'
-                                : isSelected
-                                  ? 'Seleccionado como destino'
-                                  : 'Disponible'}
-                            </Text>
-                          </View>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
+                            {stop.code} · {stop.name}
+                          </Text>
+                          <Text style={styles.stopMeta}>
+                            {stop.passed
+                              ? 'Paradero superado'
+                              : isSelected
+                                ? 'Seleccionado como destino'
+                                : 'Disponible'}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
 
                 {selectedStopObj && (
                   <View style={styles.selectedPreview}>
@@ -388,13 +457,13 @@ export default function TripScreen() {
                 <Pressable
                   style={[
                     styles.primaryBtn,
-                    (!selectedStopId || submitting) && styles.disabledBtn,
+                    (!selectedStopId || requestingStop) && styles.disabledBtn,
                   ]}
-                  disabled={!selectedStopId || submitting}
+                  disabled={!selectedStopId || requestingStop}
                   onPress={handleRequestStop}
                 >
                   <Text style={styles.primaryBtnText}>
-                    {submitting ? 'Enviando aviso...' : 'Solicitar parada'}
+                    {requestingStop ? 'Enviando aviso...' : 'Solicitar parada'}
                   </Text>
                 </Pressable>
               </>
@@ -436,7 +505,7 @@ export default function TripScreen() {
           <View style={styles.actionsRow}>
             <Pressable
               style={styles.cancelBtn}
-              disabled={submitting}
+              disabled={confirmingBoarding}
               onPress={() => {
                 setPreviewVehicle(null);
                 setErrorMsg(null);
@@ -445,12 +514,16 @@ export default function TripScreen() {
               <Text style={styles.cancelBtnText}>Cancelar</Text>
             </Pressable>
             <Pressable
-              style={[styles.primaryBtn, styles.flex1, submitting && styles.disabledBtn]}
-              disabled={submitting}
+              style={[
+                styles.primaryBtn,
+                styles.flex1,
+                confirmingBoarding && styles.disabledBtn,
+              ]}
+              disabled={confirmingBoarding}
               onPress={handleConfirmBoarding}
             >
               <Text style={styles.primaryBtnText}>
-                {submitting ? 'Vinculando...' : 'Confirmar vinculación'}
+                {confirmingBoarding ? 'Vinculando...' : 'Confirmar vinculación'}
               </Text>
             </Pressable>
           </View>
@@ -467,6 +540,7 @@ export default function TripScreen() {
             style={styles.qrBtn}
             onPress={() => {
               setErrorMsg(null);
+              setTripEndedMsg(null);
               setScannerOpen(true);
             }}
           >
@@ -486,12 +560,12 @@ export default function TripScreen() {
           />
 
           <Pressable
-            style={[styles.primaryBtn, submitting && styles.disabledBtn]}
-            disabled={submitting}
+            style={[styles.primaryBtn, lookingUp && styles.disabledBtn]}
+            disabled={lookingUp}
             onPress={() => handleLookup(codeInput)}
           >
             <Text style={styles.primaryBtnText}>
-              {submitting ? 'Buscando vehículo...' : 'Buscar vehículo'}
+              {lookingUp ? 'Buscando vehículo...' : 'Buscar vehículo'}
             </Text>
           </Pressable>
         </View>
@@ -516,7 +590,16 @@ const makeStyles = (colors: Palette) =>
     title: { fontSize: 24, fontWeight: '700', color: colors.primary, marginBottom: 4 },
     subtitle: { fontSize: 13, color: colors.text, opacity: 0.8, marginBottom: 16 },
     centerBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, gap: 10 },
-    sectionGap: { gap: 16 },
+    sectionGap: { gap: 14 },
+    tripEndedBox: {
+      backgroundColor: colors.accent,
+      padding: 14,
+      borderRadius: 12,
+      marginBottom: 14,
+      gap: 4,
+    },
+    tripEndedTitle: { color: colors.onPrimary, fontWeight: '700', fontSize: 15 },
+    tripEndedText: { color: colors.onPrimary, fontSize: 13 },
     errorBox: {
       backgroundColor: colors.error,
       padding: 12,
@@ -534,17 +617,18 @@ const makeStyles = (colors: Palette) =>
     card: {
       backgroundColor: colors.white,
       borderRadius: 14,
-      padding: 18,
+      padding: 16,
       borderWidth: 1,
       borderColor: colors.secondary,
       gap: 12,
     },
-    cardHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
+    mapCard: {
+      backgroundColor: colors.white,
+      borderRadius: 14,
+      overflow: 'hidden',
+      borderWidth: 1,
+      borderColor: colors.secondary,
     },
-    refreshLink: { fontSize: 13, fontWeight: '700', color: colors.primary },
     sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
     muted: { fontSize: 13, color: colors.text, opacity: 0.75 },
     qrBtn: {
@@ -577,22 +661,15 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
     },
     primaryBtnText: { color: colors.onPrimary, fontWeight: '700', fontSize: 15 },
-    secondaryBtn: {
-      borderWidth: 1,
-      borderColor: colors.primary,
-      paddingVertical: 12,
-      borderRadius: 10,
-      alignItems: 'center',
-    },
-    secondaryBtnText: { color: colors.primary, fontWeight: '700', fontSize: 14 },
-    dangerBtn: {
+    dangerBtnCompact: {
       borderWidth: 1,
       borderColor: colors.error,
-      paddingVertical: 12,
-      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 8,
       alignItems: 'center',
     },
-    dangerBtnText: { color: colors.error, fontWeight: '700', fontSize: 14 },
+    dangerBtnText: { color: colors.error, fontWeight: '700', fontSize: 13 },
     cancelBtn: {
       backgroundColor: colors.secondary,
       paddingHorizontal: 16,
@@ -602,26 +679,18 @@ const makeStyles = (colors: Palette) =>
     },
     cancelBtnText: { color: colors.text, fontWeight: '700', fontSize: 14 },
     disabledBtn: { opacity: 0.5 },
-    activeBadge: {
-      alignSelf: 'flex-start',
-      backgroundColor: colors.primary,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: 8,
-    },
-    activeBadgeText: { color: colors.onPrimary, fontSize: 12, fontWeight: '700' },
     vehicleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     lineBadge: {
-      minWidth: 48,
+      minWidth: 44,
       paddingHorizontal: 10,
-      paddingVertical: 10,
+      paddingVertical: 8,
       borderRadius: 10,
       alignItems: 'center',
     },
-    lineBadgeText: { color: colors.onPrimary, fontWeight: '700', fontSize: 16 },
+    lineBadgeText: { color: colors.onPrimary, fontWeight: '700', fontSize: 15 },
     flex1: { flex: 1 },
-    cardTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
-    cardSub: { fontSize: 13, color: colors.primary },
+    cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+    cardSub: { fontSize: 12, color: colors.primary },
     infoBlock: {
       backgroundColor: colors.background,
       padding: 12,
