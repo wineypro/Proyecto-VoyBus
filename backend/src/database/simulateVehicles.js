@@ -107,7 +107,7 @@ async function startSimulation() {
       if (routeIndex < 0) routeIndex = 0;
 
       const stopIndex = findClosestStopIndex(v, routes[routeIndex].stops);
-      return { vehicle: v, routes, routeIndex, stopIndex, readyForNextTrip: false };
+      return { vehicle: v, routes, routeIndex, stopIndex };
     })
     .filter(Boolean);
 
@@ -118,19 +118,22 @@ async function startSimulation() {
   setInterval(async () => {
     for (const track of tracks) {
       let currentRoute = track.routes[track.routeIndex];
+      track.stopIndex += 1;
 
-      if (track.readyForNextTrip) {
+      // Al llegar al paradero final, cierra el viaje anterior e inicia de inmediato el sentido opuesto
+      if (track.stopIndex >= currentRoute.stops.length - 1) {
+        const finishedRoute = currentRoute;
+        const unlinkedCount = await closeTripBoardings(track.vehicle.id, finishedRoute.id);
+
         if (track.routes.length > 1) {
           track.routeIndex = (track.routeIndex + 1) % track.routes.length;
           currentRoute = track.routes[track.routeIndex];
         }
         track.stopIndex = 0;
-        track.readyForNextTrip = false;
+
         console.log(
-          `[${new Date().toLocaleTimeString()}] ${track.vehicle.code} inició nuevo recorrido: ${currentRoute.direction}`,
+          `[${new Date().toLocaleTimeString()}] ${track.vehicle.code} finalizó ${finishedRoute.direction} (desvinculados: ${unlinkedCount}) e inició ${currentRoute.direction}`,
         );
-      } else if (track.stopIndex < currentRoute.stops.length - 1) {
-        track.stopIndex += 1;
       }
 
       const target = currentRoute.stops[track.stopIndex];
@@ -143,14 +146,6 @@ async function startSimulation() {
         longitude: lon,
         lastReportedAt: new Date(),
       });
-
-      if (track.stopIndex === currentRoute.stops.length - 1) {
-        const unlinkedCount = await closeTripBoardings(track.vehicle.id, currentRoute.id);
-        track.readyForNextTrip = true;
-        console.log(
-          `[${new Date().toLocaleTimeString()}] ${track.vehicle.code} llegó al paradero final (${currentRoute.direction}). Pasajeros desvinculados: ${unlinkedCount}`,
-        );
-      }
     }
     console.log(`[${new Date().toLocaleTimeString()}] Posiciones actualizadas`);
   }, STEP_INTERVAL_MS);

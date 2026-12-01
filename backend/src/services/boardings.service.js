@@ -122,7 +122,11 @@ async function getCurrentBoarding(passenger) {
 
   if (!boarding) return null;
 
-  if (!boarding.vehicle || boarding.vehicle.status !== 'in_service') {
+  if (
+    !boarding.vehicle ||
+    boarding.vehicle.status !== 'in_service' ||
+    boarding.lineRouteId !== boarding.vehicle.lineRouteId
+  ) {
     await boarding.update({ status: 'ended', unlinkedAt: new Date() });
     await closePendingRequestsForBoarding(boarding.id, 'trip_ended');
     return null;

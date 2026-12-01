@@ -128,11 +128,26 @@ async function getActiveBoardingOrThrow(passenger) {
     );
   }
 
-  if (!boarding.vehicle || boarding.vehicle.status !== 'in_service') {
+  if (
+    !boarding.vehicle ||
+    boarding.vehicle.status !== 'in_service' ||
+    boarding.lineRouteId !== boarding.vehicle.lineRouteId
+  ) {
+    const now = new Date();
+    await boarding.update({ status: 'ended', unlinkedAt: now });
+    await StopRequest.update(
+      { status: 'closed', closeReason: 'trip_ended', closedAt: now },
+      {
+        where: {
+          boardingId: boarding.id,
+          status: { [Op.in]: ['sent', 'upcoming'] },
+        },
+      },
+    );
     throw new AppError(
       409,
       'TRIP_ENDED',
-      'Fin de recorrido: el vehículo finalizó su servicio y tu vinculación fue cerrada.',
+      'Fin de recorrido: el vehículo llegó al paradero final y tu vinculación fue cerrada automáticamente.',
     );
   }
 
