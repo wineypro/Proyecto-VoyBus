@@ -12,6 +12,9 @@ const FavoriteLine = require('./FavoriteLine');
 const FavoriteStop = require('./FavoriteStop');
 const HistoryRecord = require('./HistoryRecord');
 const OneTimeCode = require('./OneTimeCode');
+const Vehicle = require('./Vehicle');
+const PassengerBoarding = require('./PassengerBoarding');
+const StopRequest = require('./StopRequest');
 
 Line.hasMany(LineRoute, { foreignKey: 'lineId', as: 'routes' });
 LineRoute.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
@@ -44,6 +47,24 @@ HistoryRecord.belongsTo(Stop, { foreignKey: 'stopId', as: 'stop' });
 User.hasMany(OneTimeCode, { foreignKey: 'userId', as: 'codes' });
 OneTimeCode.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
+Line.hasMany(Vehicle, { foreignKey: 'lineId', as: 'vehicles' });
+Vehicle.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
+
+LineRoute.hasMany(Vehicle, { foreignKey: 'lineRouteId', as: 'vehicles' });
+Vehicle.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+
+Vehicle.hasMany(PassengerBoarding, { foreignKey: 'vehicleId', as: 'boardings' });
+PassengerBoarding.belongsTo(Vehicle, { foreignKey: 'vehicleId', as: 'vehicle' });
+PassengerBoarding.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
+PassengerBoarding.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+PassengerBoarding.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
+PassengerBoarding.hasMany(StopRequest, { foreignKey: 'boardingId', as: 'stopRequests' });
+StopRequest.belongsTo(PassengerBoarding, { foreignKey: 'boardingId', as: 'boarding' });
+StopRequest.belongsTo(Vehicle, { foreignKey: 'vehicleId', as: 'vehicle' });
+StopRequest.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+StopRequest.belongsTo(Stop, { foreignKey: 'stopId', as: 'stop' });
+
 module.exports = {
   sequelize,
   Role,
@@ -57,4 +78,7 @@ module.exports = {
   FavoriteStop,
   HistoryRecord,
   OneTimeCode,
+  Vehicle,
+  PassengerBoarding,
+  StopRequest,
 };

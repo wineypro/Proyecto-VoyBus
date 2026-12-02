@@ -4,35 +4,39 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import type { WebViewMessageEvent, WebViewProps } from 'react-native-webview';
 
-// Los tipos de react-native-webview 14.0.1 declaran las props como `never`
-// (WebView<P = undefined>). Este alias solo corrige el tipo, no el comportamiento.
 type WebViewHandle = { injectJavaScript: (script: string) => void };
 const WebView = RNWebView as unknown as ComponentType<
   WebViewProps & { ref?: Ref<WebViewHandle> }
 >;
 
-// Mapa real (OpenStreetMap + Leaflet) que se dibuja dentro de un WebView en el
-// celular y dentro de un iframe en la versión web. No necesita claves ni cuentas.
-// Leaflet y los mosaicos del mapa se descargan de internet.
-
 export type MapMarker = {
   id: number;
-  label: string; // texto dentro del marcador (número de parada o código)
+  label: string;
+  latitude: number;
+  longitude: number;
+};
+
+export type MapVehicle = {
+  id: number;
+  code: string;
+  lineCode: string;
+  color: string;
   latitude: number;
   longitude: number;
 };
 
 type Props = {
   markers: MapMarker[];
-  // Si viene, dibuja el recorrido uniendo estos puntos en orden.
+  vehicles?: MapVehicle[];
   path?: { latitude: number; longitude: number }[];
   pathColor?: string;
   markerColor: string;
   selectedColor: string;
   textColor: string;
   selectedId?: number | null;
-  height: number;
+  height?: number;
   onSelect?: (id: number) => void;
+  onSelectVehicle?: (id: number) => void;
 };
 
 const safeJson = (value: unknown) =>
@@ -40,6 +44,7 @@ const safeJson = (value: unknown) =>
 
 function buildHtml(data: {
   markers: MapMarker[];
+  vehicles: MapVehicle[];
   path: { latitude: number; longitude: number }[];
   pathColor: string;
   markerColor: string;
@@ -57,6 +62,10 @@ function buildHtml(data: {
   .pin { display: flex; align-items: center; justify-content: center; box-sizing: border-box;
     min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; border: 3px solid #fff;
     font: 700 11px sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .bus-pin { display: flex; align-items: center; gap: 4px; box-sizing: border-box;
+    height: 28px; padding: 0 8px; border-radius: 14px; border: 2px solid #fff;
+    color: #fff; font: 700 11px sans-serif; white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0,0,0,.55); }
   #err { display:none; position:absolute; inset:0; z-index:1000; align-items:center; justify-content:center;
     text-align:center; font: 14px sans-serif; background:#fff; color:#333; padding:16px; }
 </style>
@@ -83,8 +92,6 @@ function buildHtml(data: {
   if (D.path.length > 1) {
     var straight = D.path.map(function (p) { return [p.latitude, p.longitude]; });
     var line = L.polyline(straight, { color: D.pathColor, weight: 5, opacity: 0.9 }).addTo(map);
-    // Intenta ajustar el trazado a las calles (OSRM, gratuito). Si falla o no hay
-    // internet, se queda la línea recta entre paraderos.
     try {
       var coords = D.path.map(function (p) { return p.longitude + ',' + p.latitude; }).join(';');
       var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -106,14 +113,14 @@ function buildHtml(data: {
   var markers = {};
   function iconFor(m, selected) {
     var bg = selected ? D.selectedColor : D.markerColor;
-    var fg = selected ? '#ffffff' : '#ffffff';
     return L.divIcon({
       className: '',
       iconSize: null,
-      html: '<div class="pin" style="background:' + bg + ';color:' + fg + ';' +
+      html: '<div class="pin" style="background:' + bg + ';color:#ffffff;' +
         (selected ? 'transform:scale(1.25);' : '') + '">' + m.label + '</div>'
     });
   }
+
   var latlngs = [];
   D.markers.forEach(function (m) {
     var mk = L.marker([m.latitude, m.longitude], { icon: iconFor(m, m.id === D.selectedId) }).addTo(map);
@@ -122,8 +129,27 @@ function buildHtml(data: {
     latlngs.push([m.latitude, m.longitude]);
   });
 
+  var vehicleLayer = L.layerGroup().addTo(map);
+  function renderVehicles(list) {
+    vehicleLayer.clearLayers();
+    (list || []).forEach(function (v) {
+      var icon = L.divIcon({
+        className: '',
+        iconSize: null,
+        html: '<div class="bus-pin" style="background:' + v.color + ';">🚌 ' + v.lineCode + ' · ' + v.code + '</div>'
+      });
+      var mk = L.marker([v.latitude, v.longitude], { icon: icon, zIndexOffset: 2000 }).addTo(vehicleLayer);
+      mk.on('click', function () { send({ type: 'selectVehicle', id: v.id }); });
+    });
+  }
+  renderVehicles(D.vehicles);
+
+  (D.vehicles || []).forEach(function (v) {
+    latlngs.push([v.latitude, v.longitude]);
+  });
+
   if (latlngs.length === 1) map.setView(latlngs[0], 16);
-  else if (latlngs.length > 1) map.fitBounds(latlngs, { padding: [30, 30] });
+  else if (latlngs.length > 1) map.fitBounds(latlngs, { padding: [35, 35] });
   else map.setView([-23.65, -70.4], 13);
 
   window.setSelected = function (id) {
@@ -135,10 +161,16 @@ function buildHtml(data: {
     var sel = markers[id];
     if (sel) map.panTo(sel.marker.getLatLng());
   };
+
+  window.setVehicles = function (list) {
+    renderVehicles(list);
+  };
+
   window.addEventListener('message', function (ev) {
     try {
       var msg = JSON.parse(ev.data);
       if (msg && msg.type === 'selected') window.setSelected(msg.id);
+      if (msg && msg.type === 'vehicles') window.setVehicles(msg.vehicles);
     } catch (e) {}
   });
 })();
@@ -148,6 +180,7 @@ function buildHtml(data: {
 
 export function OsmMap({
   markers,
+  vehicles = [],
   path = [],
   pathColor = '#28A778',
   markerColor,
@@ -156,19 +189,19 @@ export function OsmMap({
   selectedId = null,
   height,
   onSelect,
+  onSelectVehicle,
 }: Props) {
   const webRef = useRef<WebViewHandle>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const initialSelected = useRef<number | null>(selectedId);
+  const initialVehicles = useRef<MapVehicle[]>(vehicles);
 
-  // El HTML solo se regenera cuando cambian los datos (otro recorrido, otro filtro),
-  // no cuando cambia la selección: así el mapa no pierde el zoom del usuario.
   const dataKey = JSON.stringify([markers, path, pathColor, markerColor, selectedColor, textColor]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const html = useMemo(
     () =>
       buildHtml({
         markers,
+        vehicles: initialVehicles.current,
         path,
         pathColor,
         markerColor,
@@ -194,7 +227,19 @@ export function OsmMap({
     }
   }, [selectedId]);
 
-  // Mensajes desde el mapa hacia la app (web).
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      iframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ type: 'vehicles', vehicles }),
+        '*',
+      );
+    } else {
+      webRef.current?.injectJavaScript(
+        `window.setVehicles && window.setVehicles(${safeJson(vehicles)}); true;`,
+      );
+    }
+  }, [vehicles]);
+
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const handler = (ev: MessageEvent) => {
@@ -202,26 +247,30 @@ export function OsmMap({
       try {
         const msg = JSON.parse(String(ev.data));
         if (msg.type === 'select') onSelect?.(msg.id);
+        if (msg.type === 'selectVehicle') onSelectVehicle?.(msg.id);
       } catch {
         // mensaje ajeno al mapa
       }
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [onSelect]);
+  }, [onSelect, onSelectVehicle]);
 
   const handleNativeMessage = (e: WebViewMessageEvent) => {
     try {
       const msg = JSON.parse(e.nativeEvent.data);
       if (msg.type === 'select') onSelect?.(msg.id);
+      if (msg.type === 'selectVehicle') onSelectVehicle?.(msg.id);
     } catch {
       // mensaje ajeno al mapa
     }
   };
 
+  const containerStyle = height ? { height, width: '100%' as const } : styles.fill;
+
   if (Platform.OS === 'web') {
     return (
-      <View style={{ height }}>
+      <View style={containerStyle}>
         {createElement('iframe', {
           ref: iframeRef,
           srcDoc: html,
@@ -233,7 +282,7 @@ export function OsmMap({
   }
 
   return (
-    <View style={[styles.box, { height }]}>
+    <View style={[styles.box, containerStyle]}>
       <WebView
         ref={webRef}
         originWhitelist={['*']}
@@ -251,5 +300,6 @@ export function OsmMap({
 
 const styles = StyleSheet.create({
   box: { width: '100%', overflow: 'hidden' },
+  fill: { flex: 1, width: '100%' },
   web: { flex: 1, backgroundColor: 'transparent' },
 });
