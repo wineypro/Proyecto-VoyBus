@@ -18,6 +18,9 @@ type Props = {
 
 const MAP_HEIGHT = 420;
 
+// Gris neutro para los paraderos: se distingue de la ruta, que usa el color de la línea.
+const STOP_COLOR = '#37474F';
+
 export function RouteMap({
   stops,
   vehicles = [],
@@ -48,7 +51,7 @@ export function RouteMap({
         vehicles={vehicles}
         path={stops.map((s) => ({ latitude: s.latitude, longitude: s.longitude }))}
         pathColor={lineColor}
-        markerColor={lineColor}
+        markerColor={STOP_COLOR}
         selectedColor={colors.accent}
         textColor={colors.text}
         selectedId={selectedStop?.id ?? null}
