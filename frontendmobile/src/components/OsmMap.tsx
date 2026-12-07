@@ -39,6 +39,11 @@ type Props = {
   onSelectVehicle?: (id: number) => void;
 };
 
+// Ícono 2D de bus (Material Design "directions_bus", licencia Apache 2.0).
+// Reemplaza al emoji para que se vea igual en todos los dispositivos.
+const BUS_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#ffffff" d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg>';
+
 const safeJson = (value: unknown) =>
   JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 
@@ -66,6 +71,7 @@ function buildHtml(data: {
     height: 28px; padding: 0 8px; border-radius: 14px; border: 2px solid #fff;
     color: #fff; font: 700 11px sans-serif; white-space: nowrap;
     box-shadow: 0 2px 6px rgba(0,0,0,.55); }
+  .bus-pin svg { flex: none; display: block; }
   #err { display:none; position:absolute; inset:0; z-index:1000; align-items:center; justify-content:center;
     text-align:center; font: 14px sans-serif; background:#fff; color:#333; padding:16px; }
 </style>
@@ -76,6 +82,7 @@ function buildHtml(data: {
 <script>
 (function () {
   var D = ${safeJson(data)};
+  var BUS_SVG = ${safeJson(BUS_SVG)};
   function send(msg) {
     var s = JSON.stringify(msg);
     if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
@@ -136,7 +143,8 @@ function buildHtml(data: {
       var icon = L.divIcon({
         className: '',
         iconSize: null,
-        html: '<div class="bus-pin" style="background:' + v.color + ';">🚌 ' + v.lineCode + ' · ' + v.code + '</div>'
+        html: '<div class="bus-pin" style="background:' + v.color + ';">' + BUS_SVG +
+          '<span>' + v.lineCode + ' · ' + v.code + '</span></div>'
       });
       var mk = L.marker([v.latitude, v.longitude], { icon: icon, zIndexOffset: 2000 }).addTo(vehicleLayer);
       mk.on('click', function () { send({ type: 'selectVehicle', id: v.id }); });
