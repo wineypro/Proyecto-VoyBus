@@ -39,11 +39,6 @@ type Props = {
   onSelectVehicle?: (id: number) => void;
 };
 
-// Ícono 2D de bus (Material Design "directions_bus", licencia Apache 2.0).
-// Reemplaza al emoji para que se vea igual en todos los dispositivos.
-const BUS_SVG =
-  '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#ffffff" d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg>';
-
 const safeJson = (value: unknown) =>
   JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 
@@ -67,11 +62,7 @@ function buildHtml(data: {
   .pin { display: flex; align-items: center; justify-content: center; box-sizing: border-box;
     min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; border: 3px solid #fff;
     font: 700 11px sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
-  .bus-pin { display: flex; align-items: center; gap: 4px; box-sizing: border-box;
-    height: 28px; padding: 0 8px; border-radius: 14px; border: 2px solid #fff;
-    color: #fff; font: 700 11px sans-serif; white-space: nowrap;
-    box-shadow: 0 2px 6px rgba(0,0,0,.55); }
-  .bus-pin svg { flex: none; display: block; }
+  .bus-marker svg { display: block; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
   #err { display:none; position:absolute; inset:0; z-index:1000; align-items:center; justify-content:center;
     text-align:center; font: 14px sans-serif; background:#fff; color:#333; padding:16px; }
 </style>
@@ -82,7 +73,6 @@ function buildHtml(data: {
 <script>
 (function () {
   var D = ${safeJson(data)};
-  var BUS_SVG = ${safeJson(BUS_SVG)};
   function send(msg) {
     var s = JSON.stringify(msg);
     if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
@@ -136,15 +126,41 @@ function buildHtml(data: {
     latlngs.push([m.latitude, m.longitude]);
   });
 
+  // Bus 2D visto de lado, pintado con el color de la línea (dibujo propio).
+  function safeColor(c) { return /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : '#37474F'; }
+  function esc(t) {
+    return String(t).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+  function busSvg(color, code) {
+    var c = safeColor(color);
+    var win = '';
+    for (var i = 0; i < 4; i++) {
+      win += '<rect x="' + (8 + i * 10) + '" y="7" width="8" height="8" rx="1.5" fill="#E3F2FD"/>';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="58" height="36" viewBox="0 0 58 36">' +
+      '<rect x="2" y="3" width="54" height="24" rx="7" fill="' + c + '" stroke="#ffffff" stroke-width="2"/>' +
+      win +
+      '<rect x="48" y="7" width="6" height="10" rx="1.5" fill="#BBDEFB"/>' +
+      '<rect x="6" y="18" width="38" height="8" rx="2" fill="rgba(0,0,0,0.28)"/>' +
+      '<text x="25" y="25" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="700" fill="#ffffff">' + esc(code) + '</text>' +
+      '<circle cx="15" cy="28" r="5" fill="#263238" stroke="#ffffff" stroke-width="1.8"/>' +
+      '<circle cx="43" cy="28" r="5" fill="#263238" stroke="#ffffff" stroke-width="1.8"/>' +
+      '<circle cx="15" cy="28" r="1.6" fill="#B0BEC5"/><circle cx="43" cy="28" r="1.6" fill="#B0BEC5"/>' +
+      '<rect x="54" y="19" width="3" height="4" rx="1" fill="#FFF59D"/>' +
+      '</svg>';
+  }
+
   var vehicleLayer = L.layerGroup().addTo(map);
   function renderVehicles(list) {
     vehicleLayer.clearLayers();
     (list || []).forEach(function (v) {
       var icon = L.divIcon({
-        className: '',
-        iconSize: null,
-        html: '<div class="bus-pin" style="background:' + v.color + ';">' + BUS_SVG +
-          '<span>' + v.lineCode + ' · ' + v.code + '</span></div>'
+        className: 'bus-marker',
+        iconSize: [58, 36],
+        iconAnchor: [29, 18],
+        html: busSvg(v.color, v.lineCode)
       });
       var mk = L.marker([v.latitude, v.longitude], { icon: icon, zIndexOffset: 2000 }).addTo(vehicleLayer);
       mk.on('click', function () { send({ type: 'selectVehicle', id: v.id }); });
