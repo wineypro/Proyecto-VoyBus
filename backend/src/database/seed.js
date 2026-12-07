@@ -24,7 +24,7 @@ async function seed() {
     {
       code: 'L1',
       name: 'Línea 1 · Centro - Costanera',
-      color: '#1B7F5C',
+      color: '#D32F2F',
       status: 'active',
       origin: 'Plaza Colón',
       destination: 'Mall Costanera',
@@ -33,7 +33,7 @@ async function seed() {
     {
       code: 'L2',
       name: 'Línea 2 · Terminal - Universidad',
-      color: '#F2994A',
+      color: '#1976D2',
       status: 'active',
       origin: 'Terminal Norte',
       destination: 'Campus UCN',
@@ -42,7 +42,7 @@ async function seed() {
     {
       code: 'L3',
       name: 'Línea 3 · Hospital - Plaza',
-      color: '#2D9CDB',
+      color: '#7B1FA2',
       status: 'suspended',
       origin: 'Hospital Regional',
       destination: 'Plaza Sotomayor',

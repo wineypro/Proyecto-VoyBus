@@ -180,7 +180,7 @@ export default function LineDetailScreen() {
             <Text style={styles.sectionTitle}>{t.lines.mapTitle}</Text>
             <View style={styles.livePill}>
               <Text style={styles.livePillText}>
-                🚌 {vehicles.length} en este sentido
+                {vehicles.length} en este sentido
               </Text>
             </View>
           </View>

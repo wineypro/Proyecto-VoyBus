@@ -137,7 +137,7 @@ export default function LinesScreen() {
             autoCapitalize="none"
           />
           <View style={styles.liveBadge}>
-            <Text style={styles.liveBadgeText}>🚌 {vehicles.length} en servicio</Text>
+            <Text style={styles.liveBadgeText}>{vehicles.length} en servicio</Text>
           </View>
         </View>
 
