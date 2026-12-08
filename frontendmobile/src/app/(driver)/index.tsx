@@ -1,32 +1,440 @@
-import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Location from 'expo-location';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
+import {
+  DriverAssignmentResponse,
+  DriverTrip,
+  DriverVehicle,
+  finishDriverTrip,
+  getCurrentDriverTrip,
+  getDriverAssignment,
+  startDriverTrip,
+  updateDriverLocation,
+} from '@/api/driver';
 import { useAuth } from '@/auth/AuthContext';
 import { DriverNav } from '@/components/DriverNav';
+import { OsmMap } from '@/components/OsmMap';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
+
+const GPS_INTERVAL_MS = 5000;
+const STALE_MS = 20000;
+
+function formatTime(iso?: string | null) {
+  if (!iso) return '--:--';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '--:--';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function formatShortTime(iso?: string | null) {
+  if (!iso) return '--:--';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '--:--';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+const TRIP_STATUS_LABELS: Record<DriverTrip['status'], string> = {
+  pending: 'Pendiente',
+  in_progress: 'En curso',
+  completed: 'Finalizado',
+};
 
 export default function DriverHomeScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { user } = useAuth();
 
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [assignment, setAssignment] = useState<DriverAssignmentResponse | null>(null);
+  const [activeTrip, setActiveTrip] = useState<DriverTrip | null>(null);
+  const [liveVehicle, setLiveVehicle] = useState<DriverVehicle | null>(null);
+  const [locationStale, setLocationStale] = useState(false);
+  const [lastCoords, setLastCoords] = useState<{ latitude: number; longitude: number } | null>(
+    null,
+  );
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const sendingRef = useRef(false);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [assignData, currentData] = await Promise.all([
+        getDriverAssignment(),
+        getCurrentDriverTrip(),
+      ]);
+      setAssignment(assignData);
+
+      if (currentData) {
+        setActiveTrip(currentData.trip);
+        setLiveVehicle(currentData.vehicle);
+        if (currentData.vehicle) {
+          setLastCoords({
+            latitude: currentData.vehicle.latitude,
+            longitude: currentData.vehicle.longitude,
+          });
+          setLastUpdatedAt(currentData.vehicle.lastReportedAt);
+          setLocationStale(currentData.vehicle.locationStale);
+        }
+      } else {
+        setActiveTrip(null);
+        setLiveVehicle(assignData.vehicle);
+        setLocationStale(false);
+        if (assignData.vehicle) {
+          setLastCoords({
+            latitude: assignData.vehicle.latitude,
+            longitude: assignData.vehicle.longitude,
+          });
+          setLastUpdatedAt(assignData.vehicle.lastReportedAt);
+        }
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo cargar tu asignación de conductor.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Solicita permiso de ubicación y envía un punto GPS al backend
+  const sendCurrentGps = useCallback(async () => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    try {
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const { latitude, longitude } = pos.coords;
+      const updated = await updateDriverLocation(latitude, longitude);
+      setLastCoords({ latitude: updated.latitude, longitude: updated.longitude });
+      setLastUpdatedAt(updated.lastReportedAt);
+      setLocationStale(false);
+      setLiveVehicle((prev) =>
+        prev
+          ? {
+              ...prev,
+              latitude: updated.latitude,
+              longitude: updated.longitude,
+              lastReportedAt: updated.lastReportedAt,
+              locationStale: false,
+            }
+          : prev,
+      );
+    } catch {
+      // Si se pierde señal GPS o conexión, conservamos la última ubicación y marcamos atraso
+      setLocationStale(true);
+    } finally {
+      sendingRef.current = false;
+    }
+  }, []);
+
+  // Mientras hay viaje en curso, envía GPS cada 5 s y revisa si la señal quedó atrasada
+  useEffect(() => {
+    if (!activeTrip) return;
+
+    sendCurrentGps();
+    const gpsTimer = setInterval(sendCurrentGps, GPS_INTERVAL_MS);
+    const staleTimer = setInterval(() => {
+      if (!lastUpdatedAt) return;
+      const elapsed = Date.now() - new Date(lastUpdatedAt).getTime();
+      if (elapsed > STALE_MS) {
+        setLocationStale(true);
+      }
+    }, 5000);
+
+    return () => {
+      clearInterval(gpsTimer);
+      clearInterval(staleTimer);
+    };
+  }, [activeTrip, sendCurrentGps, lastUpdatedAt]);
+
+  const handleStartTrip = async (shiftTripId?: number) => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    // Validación VEH-01: verificar permiso de ubicación antes de iniciar
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') {
+      setErrorMsg(
+        'Debes habilitar el permiso de ubicación en tu dispositivo para iniciar el viaje y compartir el GPS.',
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const started = await startDriverTrip(shiftTripId);
+      if (started) {
+        setActiveTrip(started.trip);
+        setLiveVehicle(started.vehicle);
+        setInfoMsg('Viaje iniciado. Compartiendo ubicación GPS en tiempo real.');
+        await loadData();
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo iniciar el viaje.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const executeFinishTrip = async () => {
+    setSubmitting(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    try {
+      const res = await finishDriverTrip();
+      setActiveTrip(null);
+      setLocationStale(false);
+      setInfoMsg(
+        `Viaje finalizado a las ${formatTime(res.actualEndAt)}. Pasajeros desvinculados: ${res.unlinkedPassengers}.`,
+      );
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo finalizar el viaje.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleFinishPress = () => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm('¿Deseas finalizar el viaje actual?')) {
+        executeFinishTrip();
+      }
+      return;
+    }
+    Alert.alert('Finalizar viaje', '¿Deseas finalizar el viaje actual y detener el envío de GPS?', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Finalizar', style: 'destructive', onPress: executeFinishTrip },
+    ]);
+  };
+
+  const mapMarkers = useMemo(
+    () =>
+      (activeTrip?.stops ?? []).map((s) => ({
+        id: s.stopId,
+        label: String(s.sequence),
+        latitude: s.latitude,
+        longitude: s.longitude,
+      })),
+    [activeTrip],
+  );
+
+  const mapPath = useMemo(
+    () =>
+      (activeTrip?.stops ?? []).map((s) => ({
+        latitude: s.latitude,
+        longitude: s.longitude,
+      })),
+    [activeTrip],
+  );
+
+  const mapVehicles = useMemo(() => {
+    if (!liveVehicle || !lastCoords) return [];
+    return [
+      {
+        id: liveVehicle.id,
+        code: liveVehicle.code,
+        lineCode: liveVehicle.line?.code ?? 'BUS',
+        color: liveVehicle.line?.color ?? colors.primary,
+        latitude: lastCoords.latitude,
+        longitude: lastCoords.longitude,
+      },
+    ];
+  }, [liveVehicle, lastCoords, colors.primary]);
+
+  const lineColor =
+    activeTrip?.route?.line?.color ?? assignment?.vehicle?.line?.color ?? colors.primary;
+  const nextPendingTrip = assignment?.trips.find((t) => t.status === 'pending') ?? null;
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <DriverNav active="home" />
 
-      <Text style={styles.title}>Panel del Conductor</Text>
+      <Text style={styles.title}>Gestión de viaje</Text>
       <Text style={styles.subtitle}>
-        Sesión activa: {user?.name ?? 'Conductor'} ({user?.email})
+        Conductor: {user?.name ?? 'Conductor'} ({user?.email})
       </Text>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Módulo en construcción</Text>
-        <Text style={styles.cardText}>
-          Aquí podrás consultar tu asignación, iniciar y finalizar viajes con GPS, recibir alertas
-          de parada y gestionar tus turnos y estado del vehículo (VEH-01 a VEH-03).
-        </Text>
-      </View>
+      {errorMsg && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{errorMsg}</Text>
+        </View>
+      )}
+
+      {infoMsg && (
+        <View style={styles.infoBox}>
+          <Text style={styles.infoText}>{infoMsg}</Text>
+        </View>
+      )}
+
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.muted}>Cargando asignación...</Text>
+        </View>
+      ) : !assignment?.shift || !assignment.vehicle ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Sin turno asignado</Text>
+          <Text style={styles.muted}>
+            No tienes un turno ni vehículo asignado en este momento.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.sectionGap}>
+          {/* Tarjeta de asignación */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Tu asignación</Text>
+            <View style={styles.vehicleRow}>
+              <View style={[styles.lineBadge, { backgroundColor: lineColor }]}>
+                <Text style={styles.lineBadgeText}>
+                  {assignment.vehicle.line?.code ?? 'BUS'}
+                </Text>
+              </View>
+              <View style={styles.flex1}>
+                <Text style={styles.cardTitle}>
+                  {assignment.vehicle.code} · {assignment.vehicle.plate}
+                </Text>
+                <Text style={styles.cardSub}>{assignment.vehicle.line?.name}</Text>
+              </View>
+            </View>
+
+            <View style={styles.metaGrid}>
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>Horario del turno</Text>
+                <Text style={styles.metaValue}>
+                  {formatShortTime(assignment.shift.plannedStartAt)} -{' '}
+                  {formatShortTime(assignment.shift.plannedEndAt)}
+                </Text>
+              </View>
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>Estado operativo</Text>
+                <Text style={styles.metaValue}>{assignment.vehicle.operationalStatus}</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Aviso de señal GPS atrasada */}
+          {activeTrip && locationStale && (
+            <View style={styles.staleBox}>
+              <Text style={styles.staleTitle}>Ubicación atrasada</Text>
+              <Text style={styles.staleText}>
+                Se perdió la actualización de señal GPS. Última ubicación registrada a las{' '}
+                {formatTime(lastUpdatedAt)} (
+                {lastCoords
+                  ? `${lastCoords.latitude.toFixed(5)}, ${lastCoords.longitude.toFixed(5)}`
+                  : 'sin coordenadas'}
+                ).
+              </Text>
+            </View>
+          )}
+
+          {/* Viaje en curso */}
+          {activeTrip ? (
+            <View style={styles.card}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>Viaje en curso</Text>
+                <View style={styles.activePill}>
+                  <Text style={styles.activePillText}>GPS activo</Text>
+                </View>
+              </View>
+
+              <Text style={styles.cardTitle}>
+                {activeTrip.route?.direction ?? 'Recorrido asignado'}
+              </Text>
+              <Text style={styles.muted}>
+                {activeTrip.route?.origin} → {activeTrip.route?.destination}
+              </Text>
+              <Text style={styles.muted}>
+                Inicio real: {formatTime(activeTrip.actualStartAt)} · Último GPS:{' '}
+                {formatTime(lastUpdatedAt)}
+              </Text>
+
+              {activeTrip.stops.length > 0 && (
+                <View style={styles.mapWrap}>
+                  <OsmMap
+                    height={280}
+                    markers={mapMarkers}
+                    vehicles={mapVehicles}
+                    path={mapPath}
+                    pathColor={lineColor}
+                    markerColor={lineColor}
+                    selectedColor={colors.accent}
+                    textColor={colors.text}
+                  />
+                </View>
+              )}
+
+              <Pressable
+                style={[styles.dangerBtn, submitting && styles.disabledBtn]}
+                disabled={submitting}
+                onPress={handleFinishPress}
+              >
+                <Text style={styles.dangerBtnText}>
+                  {submitting ? 'Finalizando...' : 'Finalizar viaje'}
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            /* Sin viaje en curso: iniciar siguiente viaje del turno */
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Viajes del turno</Text>
+
+              {assignment.trips.map((trip) => (
+                <View key={trip.id} style={styles.tripRow}>
+                  <View style={styles.flex1}>
+                    <Text style={styles.tripTitle}>
+                      {trip.sequence}. {trip.route?.direction ?? 'Recorrido'}
+                    </Text>
+                    <Text style={styles.muted}>
+                      Planificado: {formatShortTime(trip.plannedStartAt)} -{' '}
+                      {formatShortTime(trip.plannedEndAt)} · {TRIP_STATUS_LABELS[trip.status]}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+
+              {nextPendingTrip ? (
+                <Pressable
+                  style={[styles.primaryBtn, submitting && styles.disabledBtn]}
+                  disabled={submitting}
+                  onPress={() => handleStartTrip(nextPendingTrip.id)}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {submitting
+                      ? 'Iniciando viaje...'
+                      : `Iniciar viaje ${nextPendingTrip.sequence}`}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.muted}>
+                  Todos los viajes de este turno ya fueron completados.
+                </Text>
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </ScrollView>
   );
 }
@@ -37,14 +445,101 @@ const makeStyles = (colors: Palette) =>
     content: { padding: 20, paddingTop: 50, paddingBottom: 40 },
     title: { fontSize: 24, fontWeight: '700', color: colors.primary, marginBottom: 4 },
     subtitle: { fontSize: 13, color: colors.text, opacity: 0.8, marginBottom: 16 },
+    centerBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, gap: 10 },
+    sectionGap: { gap: 14 },
+    errorBox: {
+      backgroundColor: colors.error,
+      padding: 12,
+      borderRadius: 10,
+      marginBottom: 14,
+    },
+    errorText: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
+    infoBox: {
+      backgroundColor: colors.primary,
+      padding: 12,
+      borderRadius: 10,
+      marginBottom: 14,
+    },
+    infoText: { color: colors.onPrimary, fontWeight: '600', fontSize: 13 },
+    staleBox: {
+      backgroundColor: colors.white,
+      borderWidth: 1,
+      borderColor: colors.accent,
+      padding: 12,
+      borderRadius: 12,
+      gap: 4,
+    },
+    staleTitle: { color: colors.accent, fontWeight: '700', fontSize: 14 },
+    staleText: { color: colors.text, fontSize: 12 },
     card: {
       backgroundColor: colors.white,
       borderRadius: 14,
-      padding: 18,
+      padding: 16,
       borderWidth: 1,
       borderColor: colors.secondary,
-      gap: 8,
+      gap: 12,
     },
-    cardTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
-    cardText: { fontSize: 14, color: colors.text, opacity: 0.85 },
+    sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+    muted: { fontSize: 13, color: colors.text, opacity: 0.75 },
+    vehicleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    lineBadge: {
+      minWidth: 44,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 10,
+      alignItems: 'center',
+    },
+    lineBadgeText: { color: colors.onPrimary, fontWeight: '700', fontSize: 15 },
+    flex1: { flex: 1 },
+    cardTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+    cardSub: { fontSize: 12, color: colors.primary },
+    metaGrid: { flexDirection: 'row', gap: 10 },
+    metaItem: {
+      flex: 1,
+      backgroundColor: colors.background,
+      padding: 10,
+      borderRadius: 10,
+      gap: 2,
+    },
+    metaLabel: { fontSize: 11, fontWeight: '700', color: colors.primary },
+    metaValue: { fontSize: 14, fontWeight: '700', color: colors.text },
+    rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    activePill: {
+      backgroundColor: colors.primary,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 8,
+    },
+    activePillText: { color: colors.onPrimary, fontSize: 12, fontWeight: '700' },
+    mapWrap: {
+      borderRadius: 12,
+      overflow: 'hidden',
+      borderWidth: 1,
+      borderColor: colors.secondary,
+    },
+    tripRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      padding: 12,
+      borderRadius: 10,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.secondary,
+    },
+    tripTitle: { fontSize: 14, fontWeight: '700', color: colors.text },
+    primaryBtn: {
+      backgroundColor: colors.primary,
+      paddingVertical: 14,
+      borderRadius: 10,
+      alignItems: 'center',
+    },
+    primaryBtnText: { color: colors.onPrimary, fontWeight: '700', fontSize: 15 },
+    dangerBtn: {
+      backgroundColor: colors.error,
+      paddingVertical: 14,
+      borderRadius: 10,
+      alignItems: 'center',
+    },
+    dangerBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+    disabledBtn: { opacity: 0.5 },
   });

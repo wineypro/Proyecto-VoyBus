@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const { requireAuth, requireRole } = require('../middlewares/auth');
+const driverController = require('../controllers/driver.controller');
 
 const router = Router();
 
@@ -14,11 +15,11 @@ const notImplemented = (req, res) =>
 router.use(requireAuth, requireRole('conductor'));
 
 // VEH-01: Gestión del viaje y ubicación GPS
-router.get('/assignment', notImplemented);
-router.post('/trips', notImplemented);
-router.get('/trips/current', notImplemented);
-router.patch('/trips/current/location', notImplemented);
-router.post('/trips/current/finish', notImplemented);
+router.get('/assignment', driverController.getAssignment);
+router.post('/trips', driverController.startTrip);
+router.get('/trips/current', driverController.getCurrentTrip);
+router.patch('/trips/current/location', driverController.updateCurrentLocation);
+router.post('/trips/current/finish', driverController.finishCurrentTrip);
 
 // VEH-02: Recepción de alertas de parada
 router.get('/alerts', notImplemented);
