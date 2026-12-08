@@ -43,6 +43,10 @@ export default function LoginScreen() {
       if (result.status === 'two-factor') {
         // La contraseña es correcta, pero falta el código de la app autenticadora.
         router.push({ pathname: '/two-factor', params: { challenge: result.challengeToken } });
+      } else if (result.user.role === 'administrador') {
+        router.replace('/(admin)' as never);
+      } else if (result.user.role === 'conductor') {
+        router.replace('/(driver)' as never);
       } else {
         router.replace('/account');
       }
@@ -124,35 +128,35 @@ export default function LoginScreen() {
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
-  container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
-  title: { fontSize: 26, fontWeight: '700', color: colors.text },
-  subtitle: { marginTop: 4, marginBottom: 24, color: colors.text },
-  label: { marginBottom: 6, marginTop: 12, fontWeight: '600', color: colors.text },
-  input: {
-    backgroundColor: colors.white,
-    borderColor: colors.secondary,
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-    color: colors.text,
-  },
-  passwordRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  passwordInput: { flex: 1 },
-  error: { marginTop: 12, color: colors.error },
-  button: {
-    marginTop: 24,
-    backgroundColor: colors.primary,
-    borderRadius: 8,
-    padding: 14,
-    alignItems: 'center',
-  },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText: { color: colors.onPrimary, fontWeight: '700' },
-  buttonAccent: { backgroundColor: colors.accent },
-  buttonAccentText: { color: colors.onAccent, fontWeight: '700' },
-  guest: { marginTop: 20, alignItems: 'center' },
-  verifyLink: { marginTop: 8 },
-  forgot: { marginTop: 12, alignItems: 'flex-end' },
-  link: { color: colors.primary, fontWeight: '600' },
-});
+    flex: { flex: 1, backgroundColor: colors.background },
+    container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+    title: { fontSize: 26, fontWeight: '700', color: colors.text },
+    subtitle: { marginTop: 4, marginBottom: 24, color: colors.text },
+    label: { marginBottom: 6, marginTop: 12, fontWeight: '600', color: colors.text },
+    input: {
+      backgroundColor: colors.white,
+      borderColor: colors.secondary,
+      borderWidth: 1,
+      borderRadius: 8,
+      padding: 12,
+      color: colors.text,
+    },
+    passwordRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    passwordInput: { flex: 1 },
+    error: { marginTop: 12, color: colors.error },
+    button: {
+      marginTop: 24,
+      backgroundColor: colors.primary,
+      borderRadius: 8,
+      padding: 14,
+      alignItems: 'center',
+    },
+    buttonDisabled: { opacity: 0.6 },
+    buttonText: { color: colors.onPrimary, fontWeight: '700' },
+    buttonAccent: { backgroundColor: colors.accent },
+    buttonAccentText: { color: colors.onAccent, fontWeight: '700' },
+    guest: { marginTop: 20, alignItems: 'center' },
+    verifyLink: { marginTop: 8 },
+    forgot: { marginTop: 12, alignItems: 'flex-end' },
+    link: { color: colors.primary, fontWeight: '600' },
+  });
