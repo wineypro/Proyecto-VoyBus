@@ -1,5 +1,13 @@
 const { Router } = require('express');
 const { requireAuth, requireRole } = require('../middlewares/auth');
+const validate = require('../middlewares/validate');
+const { lineIdParams } = require('../validators/lines.validators');
+const {
+  createLineBody,
+  updateLineBody,
+  lineStatusBody,
+} = require('../validators/adminLines.validators');
+const linesController = require('../controllers/adminLines.controller');
 
 const router = Router();
 
@@ -14,10 +22,20 @@ const notImplemented = (req, res) =>
 router.use(requireAuth, requireRole('administrador'));
 
 // ADM-01: Líneas, recorridos y paraderos
-router.get('/lines', notImplemented);
-router.post('/lines', notImplemented);
-router.patch('/lines/:id', notImplemented);
-router.patch('/lines/:id/status', notImplemented);
+router.get('/lines', linesController.list);
+router.post('/lines', validate(createLineBody, 'body'), linesController.create);
+router.patch(
+  '/lines/:id',
+  validate(lineIdParams, 'params'),
+  validate(updateLineBody, 'body'),
+  linesController.update,
+);
+router.patch(
+  '/lines/:id/status',
+  validate(lineIdParams, 'params'),
+  validate(lineStatusBody, 'body'),
+  linesController.setStatus,
+);
 
 router.get('/routes', notImplemented);
 router.post('/routes', notImplemented);
