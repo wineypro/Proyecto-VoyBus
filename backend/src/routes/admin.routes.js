@@ -8,6 +8,13 @@ const {
   lineStatusBody,
 } = require('../validators/adminLines.validators');
 const linesController = require('../controllers/adminLines.controller');
+const { stopIdParams } = require('../validators/stops.validators');
+const {
+  createStopBody,
+  updateStopBody,
+  stopStatusBody,
+} = require('../validators/adminStops.validators');
+const stopsController = require('../controllers/adminStops.controller');
 
 const router = Router();
 
@@ -42,9 +49,20 @@ router.post('/routes', notImplemented);
 router.patch('/routes/:id', notImplemented);
 router.put('/routes/:id/stops', notImplemented);
 
-router.get('/stops', notImplemented);
-router.post('/stops', notImplemented);
-router.patch('/stops/:id', notImplemented);
+router.get('/stops', stopsController.list);
+router.post('/stops', validate(createStopBody, 'body'), stopsController.create);
+router.patch(
+  '/stops/:id',
+  validate(stopIdParams, 'params'),
+  validate(updateStopBody, 'body'),
+  stopsController.update,
+);
+router.patch(
+  '/stops/:id/status',
+  validate(stopIdParams, 'params'),
+  validate(stopStatusBody, 'body'),
+  stopsController.setStatus,
+);
 
 // ADM-02: Conductores y vehículos
 router.get('/drivers', notImplemented);
