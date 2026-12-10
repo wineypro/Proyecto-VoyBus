@@ -21,7 +21,7 @@ export function AdminNav({ active }: Props) {
 
   const navigateTo = (tab: ActiveTab, path: string) => {
     if (tab === active) return;
-    router.push(path as never);
+    router.replace(path as never);
   };
 
   const handleSignOut = async () => {
@@ -43,7 +43,7 @@ export function AdminNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'lines' && styles.navTabActive]}
-        onPress={() => navigateTo('lines', '/(admin)')}
+        onPress={() => navigateTo('lines', '/(admin)/network')}
       >
         <Text style={[styles.navTabText, active === 'lines' && styles.navTabTextActive]}>
           Red
