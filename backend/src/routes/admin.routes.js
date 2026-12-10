@@ -15,6 +15,14 @@ const {
   stopStatusBody,
 } = require('../validators/adminStops.validators');
 const stopsController = require('../controllers/adminStops.controller');
+const {
+  routeIdParams,
+  listRoutesQuery,
+  createRouteBody,
+  updateRouteBody,
+  routeStopsBody,
+} = require('../validators/adminRoutes.validators');
+const routesController = require('../controllers/adminRoutes.controller');
 
 const router = Router();
 
@@ -44,10 +52,21 @@ router.patch(
   linesController.setStatus,
 );
 
-router.get('/routes', notImplemented);
-router.post('/routes', notImplemented);
-router.patch('/routes/:id', notImplemented);
-router.put('/routes/:id/stops', notImplemented);
+router.get('/routes', validate(listRoutesQuery, 'query'), routesController.list);
+router.post('/routes', validate(createRouteBody, 'body'), routesController.create);
+router.get('/routes/:id', validate(routeIdParams, 'params'), routesController.detail);
+router.patch(
+  '/routes/:id',
+  validate(routeIdParams, 'params'),
+  validate(updateRouteBody, 'body'),
+  routesController.update,
+);
+router.put(
+  '/routes/:id/stops',
+  validate(routeIdParams, 'params'),
+  validate(routeStopsBody, 'body'),
+  routesController.replaceStops,
+);
 
 router.get('/stops', stopsController.list);
 router.post('/stops', validate(createStopBody, 'body'), stopsController.create);
