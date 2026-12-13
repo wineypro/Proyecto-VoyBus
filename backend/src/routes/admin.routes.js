@@ -24,6 +24,14 @@ const {
 } = require('../validators/adminRoutes.validators');
 const routesController = require('../controllers/adminRoutes.controller');
 
+const {
+  driverIdParams,
+  createDriverBody,
+  updateDriverBody,
+  driverStatusBody,
+} = require('../validators/adminDrivers.validators');
+const driversController = require('../controllers/adminDrivers.controller');
+
 const router = Router();
 
 const notImplemented = (req, res) =>
@@ -84,9 +92,20 @@ router.patch(
 );
 
 // ADM-02: Conductores y vehículos
-router.get('/drivers', notImplemented);
-router.post('/drivers', notImplemented);
-router.patch('/drivers/:id', notImplemented);
+router.get('/drivers', driversController.list);
+router.post('/drivers', validate(createDriverBody, 'body'), driversController.create);
+router.patch(
+  '/drivers/:id',
+  validate(driverIdParams, 'params'),
+  validate(updateDriverBody, 'body'),
+  driversController.update,
+);
+router.patch(
+  '/drivers/:id/status',
+  validate(driverIdParams, 'params'),
+  validate(driverStatusBody, 'body'),
+  driversController.setStatus,
+);
 
 router.get('/vehicles', notImplemented);
 router.post('/vehicles', notImplemented);
