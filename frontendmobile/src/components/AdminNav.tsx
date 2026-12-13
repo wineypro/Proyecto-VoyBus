@@ -61,7 +61,7 @@ export function AdminNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'shifts' && styles.navTabActive]}
-        onPress={() => navigateTo('shifts', '/(admin)')}
+        onPress={() => navigateTo('shifts', '/(admin)/shifts')}
       >
         <Text style={[styles.navTabText, active === 'shifts' && styles.navTabTextActive]}>
           Turnos
