@@ -32,6 +32,14 @@ const {
 } = require('../validators/adminDrivers.validators');
 const driversController = require('../controllers/adminDrivers.controller');
 
+const {
+  vehicleIdParams,
+  createVehicleBody,
+  updateVehicleBody,
+  vehicleStatusBody,
+} = require('../validators/adminVehicles.validators');
+const vehiclesController = require('../controllers/adminVehicles.controller');
+
 const router = Router();
 
 const notImplemented = (req, res) =>
@@ -107,11 +115,26 @@ router.patch(
   driversController.setStatus,
 );
 
-router.get('/vehicles', notImplemented);
-router.post('/vehicles', notImplemented);
-router.patch('/vehicles/:id', notImplemented);
-router.patch('/vehicles/:id/status', notImplemented);
-router.get('/vehicles/:id/incidents', notImplemented);
+router.get('/vehicles', vehiclesController.list);
+router.post('/vehicles', validate(createVehicleBody, 'body'), vehiclesController.create);
+router.patch(
+  '/vehicles/:id',
+  validate(vehicleIdParams, 'params'),
+  validate(updateVehicleBody, 'body'),
+  vehiclesController.update,
+);
+router.patch(
+  '/vehicles/:id/status',
+  validate(vehicleIdParams, 'params'),
+  validate(vehicleStatusBody, 'body'),
+  vehiclesController.setStatus,
+);
+router.get('/vehicles/:id/incidents', validate(vehicleIdParams, 'params'), vehiclesController.incidents);
+router.get(
+  '/vehicles/:id/status-history',
+  validate(vehicleIdParams, 'params'),
+  vehiclesController.statusHistory,
+);
 
 // ADM-03: Turnos y tolerancia de atrasos
 router.get('/shifts', notImplemented);
