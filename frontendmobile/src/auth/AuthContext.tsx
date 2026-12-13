@@ -7,8 +7,10 @@ import { ApiError, setSessionToken } from '@/api/client';
 
 import { clearToken, loadToken, saveToken } from './tokenStorage';
 
-// Resultado del login: o ya hay sesión, o falta el código de la app autenticadora.
-export type SignInResult = { status: 'ok' } | { status: 'two-factor'; challengeToken: string };
+// Resultado del login: o ya hay sesión (con el usuario y su rol), o falta el código 2FA.
+export type SignInResult =
+  | { status: 'ok'; user: User }
+  | { status: 'two-factor'; challengeToken: string };
 
 type AuthState = {
   user: User | null;
@@ -66,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { status: 'two-factor', challengeToken: result.challengeToken };
       }
       await finishLogin(result);
-      return { status: 'ok' };
+      return { status: 'ok', user: result.user };
     },
     [finishLogin],
   );

@@ -9,6 +9,10 @@ const {
   FavoriteLine,
   FavoriteStop,
   HistoryRecord,
+  Vehicle,
+  Shift,
+  ShiftTrip,
+  Setting,
 } = require('../models');
 const { hashPassword } = require('../utils/password');
 
@@ -81,6 +85,7 @@ async function seed() {
   // Recorridos por sentido (Ida y Regreso) para cada línea
   const routesData = [
     {
+      key: 'L1_IDA',
       lineCode: 'L1',
       direction: 'Ida · Centro → Costanera',
       operatingDays: 'Lunes a Domingo',
@@ -90,6 +95,7 @@ async function seed() {
       stops: ['P01', 'P02', 'P03', 'P04', 'P05'],
     },
     {
+      key: 'L1_REG',
       lineCode: 'L1',
       direction: 'Regreso · Costanera → Centro',
       operatingDays: 'Lunes a Domingo',
@@ -99,6 +105,7 @@ async function seed() {
       stops: ['P05', 'P04', 'P03', 'P02', 'P01'],
     },
     {
+      key: 'L2_IDA',
       lineCode: 'L2',
       direction: 'Ida · Terminal → Universidad',
       operatingDays: 'Lunes a Sábado',
@@ -108,6 +115,7 @@ async function seed() {
       stops: ['P06', 'P07', 'P01', 'P08', 'P09'],
     },
     {
+      key: 'L2_REG',
       lineCode: 'L2',
       direction: 'Regreso · Universidad → Terminal',
       operatingDays: 'Lunes a Sábado',
@@ -117,6 +125,7 @@ async function seed() {
       stops: ['P09', 'P08', 'P01', 'P07', 'P06'],
     },
     {
+      key: 'L3_IDA',
       lineCode: 'L3',
       direction: 'Ida · Hospital → Plaza',
       operatingDays: 'Lunes a Viernes',
@@ -126,6 +135,7 @@ async function seed() {
       stops: ['P07', 'P01', 'P02', 'P10'],
     },
     {
+      key: 'L3_REG',
       lineCode: 'L3',
       direction: 'Regreso · Plaza → Hospital',
       operatingDays: 'Lunes a Viernes',
@@ -136,6 +146,7 @@ async function seed() {
     },
   ];
 
+  const routesByKey = {};
   for (const r of routesData) {
     const line = linesByCode[r.lineCode];
     const [lineRoute] = await LineRoute.findOrCreate({
@@ -149,6 +160,7 @@ async function seed() {
         destination: r.destination,
       },
     });
+    routesByKey[r.key] = lineRoute;
 
     await RouteStop.destroy({ where: { lineRouteId: lineRoute.id } });
     for (let i = 0; i < r.stops.length; i++) {
@@ -185,6 +197,117 @@ async function seed() {
   await FavoriteStop.findOrCreate({
     where: { userId: demoUser.id, stopId: stopsByCode.P01.id },
   });
+
+  // Cuentas demo de administrador y conductores (esqueleto iteración 2)
+  await User.findOrCreate({
+    where: { email: 'admin@voybus.cl' },
+    defaults: {
+      name: 'Administrador VoyBus',
+      email: 'admin@voybus.cl',
+      phone: '56920000001',
+      passwordHash: demoPasswordHash,
+      roleId: rolesByName.administrador.id,
+      status: 'active',
+      emailVerifiedAt: new Date(),
+      privacyAcceptedAt: new Date(),
+      alias: 'adminvb',
+    },
+  });
+
+  const [driver1] = await User.findOrCreate({
+    where: { email: 'conductor1@voybus.cl' },
+    defaults: {
+      name: 'Carlos Conductor',
+      email: 'conductor1@voybus.cl',
+      phone: '56920000002',
+      driverCode: 'COND-01',
+      passwordHash: demoPasswordHash,
+      roleId: rolesByName.conductor.id,
+      status: 'active',
+      emailVerifiedAt: new Date(),
+      privacyAcceptedAt: new Date(),
+      alias: 'conductor1',
+    },
+  });
+
+  await User.findOrCreate({
+    where: { email: 'conductor2@voybus.cl' },
+    defaults: {
+      name: 'María Conductora',
+      email: 'conductor2@voybus.cl',
+      phone: '56920000003',
+      driverCode: 'COND-02',
+      passwordHash: demoPasswordHash,
+      roleId: rolesByName.conductor.id,
+      status: 'active',
+      emailVerifiedAt: new Date(),
+      privacyAcceptedAt: new Date(),
+      alias: 'conductor2',
+    },
+  });
+
+  // Configuración inicial: margen de tolerancia de atrasos en minutos (ADM-03 / VEH-03)
+  await Setting.findOrCreate({
+    where: { key: 'delay_tolerance_minutes' },
+    defaults: { value: '10' },
+  });
+
+  // Vehículo base y turno de ejemplo para conductor1 (VEH-01 y VEH-03)
+  const [demoVehicle] = await Vehicle.findOrCreate({
+    where: { code: 'BUS-01' },
+    defaults: {
+      code: 'BUS-01',
+      plate: 'BB-CC-11',
+      lineId: linesByCode.L1.id,
+      lineRouteId: routesByKey.L1_IDA.id,
+      latitude: stopsByCode.P01.latitude,
+      longitude: stopsByCode.P01.longitude,
+      status: 'in_service',
+      capacity: 40,
+      operationalStatus: 'operativo',
+      lastReportedAt: new Date(),
+    },
+  });
+
+  const shiftStart = new Date();
+  shiftStart.setHours(8, 0, 0, 0);
+  const shiftEnd = new Date();
+  shiftEnd.setHours(16, 0, 0, 0);
+
+  const existingShift = await Shift.findOne({
+    where: { driverId: driver1.id, vehicleId: demoVehicle.id },
+  });
+
+  if (!existingShift) {
+    const demoShift = await Shift.create({
+      driverId: driver1.id,
+      vehicleId: demoVehicle.id,
+      plannedStartAt: shiftStart,
+      plannedEndAt: shiftEnd,
+      status: 'scheduled',
+    });
+
+    const trip1End = new Date(shiftStart.getTime() + 60 * 60 * 1000);
+    const trip2End = new Date(shiftStart.getTime() + 120 * 60 * 1000);
+
+    await ShiftTrip.create({
+      shiftId: demoShift.id,
+      lineRouteId: routesByKey.L1_IDA.id,
+      sequence: 1,
+      plannedStartAt: shiftStart,
+      plannedEndAt: trip1End,
+      status: 'pending',
+    });
+
+    await ShiftTrip.create({
+      shiftId: demoShift.id,
+      lineRouteId: routesByKey.L1_REG.id,
+      sequence: 2,
+      plannedStartAt: trip1End,
+      plannedEndAt: trip2End,
+      status: 'pending',
+    });
+  }
 
   // Historial de demostración (ACC-07) para la cuenta demo, con fechas relativas a hoy.
   // Se borra y se vuelve a crear para que el seed siga siendo idempotente.

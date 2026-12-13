@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
 import { RiderNav } from '@/components/RiderNav';
@@ -14,17 +14,26 @@ export default function AccountScreen() {
   const router = useRouter();
   const { user, signOut } = useAuth();
 
-  // Pide confirmación antes de cerrar la sesión.
+  const executeLogout = async () => {
+    await signOut();
+    router.replace('/login');
+  };
+
+  // Pide confirmación antes de cerrar la sesión (con soporte web y móvil).
   const confirmLogout = () => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(t.auth.logoutConfirmMessage)) {
+        executeLogout();
+      }
+      return;
+    }
+
     Alert.alert(t.auth.logoutConfirmTitle, t.auth.logoutConfirmMessage, [
       { text: t.auth.logoutConfirmNo, style: 'cancel' },
       {
         text: t.auth.logoutConfirmYes,
         style: 'destructive',
-        onPress: async () => {
-          await signOut();
-          router.replace('/login');
-        },
+        onPress: executeLogout,
       },
     ]);
   };
