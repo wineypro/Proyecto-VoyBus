@@ -8,14 +8,22 @@ import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
 import { confirmAction } from './confirm';
+import { LineFormModal } from './LineFormModal';
 
-// ADM-01: lista de líneas con activar/desactivar y suspender/reanudar el servicio.
+// ADM-01: lista de líneas con crear, editar, activar/desactivar y suspender/reanudar el servicio.
 export function LinesPanel() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { data, error, loading, reload } = useAsync(getAdminLines);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Formulario: null = cerrado; { line: null } = crear; { line } = editar.
+  const [form, setForm] = useState<{ line: AdminLine | null } | null>(null);
+
+  const handleSaved = async () => {
+    setForm(null);
+    await reload();
+  };
 
   const run = async (line: AdminLine, input: { status?: AdminLine['status']; isActive?: boolean }) => {
     setBusyId(line.id);
@@ -73,6 +81,17 @@ export function LinesPanel() {
 
   return (
     <View style={styles.wrapper}>
+      <Pressable style={styles.primaryButton} onPress={() => setForm({ line: null })}>
+        <Text style={styles.primaryButtonText}>+ Nueva línea</Text>
+      </Pressable>
+
+      <LineFormModal
+        visible={form !== null}
+        line={form?.line ?? null}
+        onClose={() => setForm(null)}
+        onSaved={handleSaved}
+      />
+
       {actionError ? <Text style={styles.errorBanner}>{actionError}</Text> : null}
 
       {lines.length === 0 ? (
@@ -113,6 +132,13 @@ export function LinesPanel() {
             </View>
 
             <View style={styles.actions}>
+              <Pressable
+                style={[styles.secondaryButton, busy && styles.buttonBusy]}
+                disabled={busy}
+                onPress={() => setForm({ line })}
+              >
+                <Text style={styles.secondaryButtonText}>Editar</Text>
+              </Pressable>
               <Pressable
                 style={[styles.secondaryButton, busy && styles.buttonBusy]}
                 disabled={busy}
@@ -190,6 +216,13 @@ const makeStyles = (colors: Palette) =>
     },
     secondaryButtonText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
     buttonBusy: { opacity: 0.5 },
+    primaryButton: {
+      paddingVertical: 12,
+      borderRadius: 10,
+      backgroundColor: colors.accent,
+      alignItems: 'center',
+    },
+    primaryButtonText: { color: colors.onAccent, fontWeight: '800', fontSize: 14 },
     errorText: { color: colors.error, fontSize: 14 },
     errorBanner: {
       color: colors.error,
