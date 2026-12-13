@@ -133,13 +133,23 @@ function buildHtml(data: {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
   }
-  function busSvg(color, code) {
+  // El bus se achica cuando el mapa está alejado, para no tapar las calles.
+  function busScale() {
+    var z = map.getZoom();
+    if (z <= 11) return 0.32;
+    if (z === 12) return 0.4;
+    if (z === 13) return 0.5;
+    if (z === 14) return 0.65;
+    if (z === 15) return 0.8;
+    return 1;
+  }
+  function busSvg(color, code, k) {
     var c = safeColor(color);
     var win = '';
     for (var i = 0; i < 4; i++) {
       win += '<rect x="' + (8 + i * 10) + '" y="7" width="8" height="8" rx="1.5" fill="#E3F2FD"/>';
     }
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="58" height="36" viewBox="0 0 58 36">' +
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(58 * k) + '" height="' + Math.round(36 * k) + '" viewBox="0 0 58 36">' +
       '<rect x="2" y="3" width="54" height="24" rx="7" fill="' + c + '" stroke="#ffffff" stroke-width="2"/>' +
       win +
       '<rect x="48" y="7" width="6" height="10" rx="1.5" fill="#BBDEFB"/>' +
@@ -153,20 +163,24 @@ function buildHtml(data: {
   }
 
   var vehicleLayer = L.layerGroup().addTo(map);
+  var lastVehicles = [];
   function renderVehicles(list) {
+    lastVehicles = list || [];
+    var k = busScale();
     vehicleLayer.clearLayers();
-    (list || []).forEach(function (v) {
+    lastVehicles.forEach(function (v) {
       var icon = L.divIcon({
         className: 'bus-marker',
-        iconSize: [58, 36],
-        iconAnchor: [29, 18],
-        html: busSvg(v.color, v.lineCode)
+        iconSize: [Math.round(58 * k), Math.round(36 * k)],
+        iconAnchor: [Math.round(29 * k), Math.round(18 * k)],
+        html: busSvg(v.color, v.lineCode, k)
       });
       var mk = L.marker([v.latitude, v.longitude], { icon: icon, zIndexOffset: 2000 }).addTo(vehicleLayer);
       mk.on('click', function () { send({ type: 'selectVehicle', id: v.id }); });
     });
   }
   renderVehicles(D.vehicles);
+  map.on('zoomend', function () { renderVehicles(lastVehicles); });
 
   (D.vehicles || []).forEach(function (v) {
     latlngs.push([v.latitude, v.longitude]);

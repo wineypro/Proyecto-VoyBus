@@ -61,7 +61,7 @@ export function AdminNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'shifts' && styles.navTabActive]}
-        onPress={() => navigateTo('shifts', '/(admin)')}
+        onPress={() => navigateTo('shifts', '/(admin)/shifts')}
       >
         <Text style={[styles.navTabText, active === 'shifts' && styles.navTabTextActive]}>
           Turnos
@@ -70,7 +70,7 @@ export function AdminNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'monitor' && styles.navTabActive]}
-        onPress={() => navigateTo('monitor', '/(admin)')}
+        onPress={() => navigateTo('monitor', '/(admin)/monitor')}
       >
         <Text style={[styles.navTabText, active === 'monitor' && styles.navTabTextActive]}>
           Monitoreo

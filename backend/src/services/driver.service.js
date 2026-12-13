@@ -121,12 +121,37 @@ async function findActiveTripRecord(driverId) {
   });
 }
 
+// Elige el turno vigente del conductor (ADM-03 puede dejarle varios turnos asignados):
+// 1) el que tiene un viaje en curso, 2) el próximo que aún no termina (el más cercano),
+// 3) si todos ya terminaron, el más reciente.
+async function findCurrentShiftId(driverId) {
+  const activeTrip = await ShiftTrip.findOne({
+    where: { status: 'in_progress' },
+    include: [{ model: Shift, as: 'shift', required: true, where: { driverId } }],
+  });
+  if (activeTrip) return activeTrip.shiftId;
+
+  const shifts = await Shift.findAll({
+    where: { driverId, status: { [Op.in]: ['scheduled', 'in_progress'] } },
+    attributes: ['id', 'status', 'plannedStartAt', 'plannedEndAt'],
+  });
+  if (shifts.length === 0) return null;
+
+  const inProgress = shifts.find((s) => s.status === 'in_progress');
+  if (inProgress) return inProgress.id;
+
+  const now = new Date();
+  const upcoming = shifts
+    .filter((s) => s.plannedEndAt >= now)
+    .sort((a, b) => a.plannedStartAt - b.plannedStartAt);
+  if (upcoming.length > 0) return upcoming[0].id;
+
+  return shifts.sort((a, b) => b.plannedStartAt - a.plannedStartAt)[0].id;
+}
+
 async function getAssignment(driverId) {
   const shift = await Shift.findOne({
-    where: {
-      driverId,
-      status: { [Op.in]: ['scheduled', 'in_progress'] },
-    },
+    where: { id: (await findCurrentShiftId(driverId)) ?? -1 },
     include: [
       {
         model: Vehicle,
@@ -145,10 +170,7 @@ async function getAssignment(driverId) {
         ],
       },
     ],
-    order: [
-      ['plannedStartAt', 'DESC'],
-      [{ model: ShiftTrip, as: 'trips' }, 'sequence', 'ASC'],
-    ],
+    order: [[{ model: ShiftTrip, as: 'trips' }, 'sequence', 'ASC']],
   });
 
   if (!shift) {
@@ -194,18 +216,12 @@ async function startTrip(driverId, { shiftTripId } = {}) {
   }
 
   const shift = await Shift.findOne({
-    where: {
-      driverId,
-      status: { [Op.in]: ['scheduled', 'in_progress'] },
-    },
+    where: { id: (await findCurrentShiftId(driverId)) ?? -1 },
     include: [
       { model: Vehicle, as: 'vehicle' },
       { model: ShiftTrip, as: 'trips' },
     ],
-    order: [
-      ['plannedStartAt', 'DESC'],
-      [{ model: ShiftTrip, as: 'trips' }, 'sequence', 'ASC'],
-    ],
+    order: [[{ model: ShiftTrip, as: 'trips' }, 'sequence', 'ASC']],
   });
 
   if (!shift || !shift.vehicle) {

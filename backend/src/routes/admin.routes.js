@@ -40,15 +40,19 @@ const {
 } = require('../validators/adminVehicles.validators');
 const vehiclesController = require('../controllers/adminVehicles.controller');
 
-const router = Router();
+const {
+  shiftIdParams,
+  createShiftBody,
+  updateShiftBody,
+  cancelShiftBody,
+  listShiftsQuery,
+  toleranceBody,
+} = require('../validators/adminShifts.validators');
+const shiftsController = require('../controllers/adminShifts.controller');
 
-const notImplemented = (req, res) =>
-  res.status(501).json({
-    error: {
-      code: 'NOT_IMPLEMENTED',
-      message: 'Pendiente de implementar',
-    },
-  });
+const monitorController = require('../controllers/adminMonitor.controller');
+
+const router = Router();
 
 router.use(requireAuth, requireRole('administrador'));
 
@@ -137,14 +141,26 @@ router.get(
 );
 
 // ADM-03: Turnos y tolerancia de atrasos
-router.get('/shifts', notImplemented);
-router.post('/shifts', notImplemented);
-router.patch('/shifts/:id', notImplemented);
-router.get('/settings/tolerance', notImplemented);
-router.patch('/settings/tolerance', notImplemented);
+router.get('/shifts', validate(listShiftsQuery, 'query'), shiftsController.list);
+router.post('/shifts', validate(createShiftBody, 'body'), shiftsController.create);
+router.get('/shifts/:id', validate(shiftIdParams, 'params'), shiftsController.get);
+router.patch(
+  '/shifts/:id',
+  validate(shiftIdParams, 'params'),
+  validate(updateShiftBody, 'body'),
+  shiftsController.update,
+);
+router.patch(
+  '/shifts/:id/cancel',
+  validate(shiftIdParams, 'params'),
+  validate(cancelShiftBody, 'body'),
+  shiftsController.cancel,
+);
+router.get('/settings/tolerance', shiftsController.getTolerance);
+router.patch('/settings/tolerance', validate(toleranceBody, 'body'), shiftsController.setTolerance);
 
 // ADM-04: Monitoreo
-router.get('/monitor/vehicles', notImplemented);
-router.get('/monitor/vehicles/:id', notImplemented);
+router.get('/monitor/vehicles', monitorController.list);
+router.get('/monitor/vehicles/:id', validate(vehicleIdParams, 'params'), monitorController.get);
 
 module.exports = router;

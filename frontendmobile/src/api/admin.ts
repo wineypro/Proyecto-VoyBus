@@ -232,3 +232,123 @@ export const getAdminVehicleIncidents = (id: number) =>
 
 export const getAdminVehicleStatusHistory = (id: number) =>
   request<AdminStatusLog[]>(`/admin/vehicles/${id}/status-history`);
+
+
+// ---------- ADM-03: turnos y tolerancia ----------
+
+export type ShiftStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+export type TripStatus = 'pending' | 'in_progress' | 'completed' | string;
+
+export type AdminShiftTrip = {
+  id: number;
+  sequence: number;
+  status: TripStatus;
+  lineRouteId: number;
+  lineCode: string | null;
+  lineColor: string | null;
+  direction: string | null;
+  plannedStartAt: string;
+  plannedEndAt: string;
+};
+
+export type AdminShift = {
+  id: number;
+  status: ShiftStatus;
+  plannedStartAt: string;
+  plannedEndAt: string;
+  justification: string | null;
+  editable: boolean;
+  driver: { id: number; name: string; driverCode: string } | null;
+  vehicle: {
+    id: number;
+    code: string;
+    plate: string;
+    lineId: number;
+    lineCode: string | null;
+    lineColor: string | null;
+  } | null;
+  trips: AdminShiftTrip[];
+};
+
+export type AdminShiftInput = {
+  driverId: number;
+  vehicleId: number;
+  startAt: string; // ISO con zona horaria
+  endAt: string;
+  trips: { lineRouteId: number; startAt: string; endAt: string }[];
+};
+
+export const getAdminShifts = (from: string, to: string) =>
+  request<AdminShift[]>(`/admin/shifts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+
+export const createAdminShift = (input: AdminShiftInput) =>
+  request<AdminShift>('/admin/shifts', { method: 'POST', body: input });
+
+export const updateAdminShift = (id: number, input: Partial<AdminShiftInput>) =>
+  request<AdminShift>(`/admin/shifts/${id}`, { method: 'PATCH', body: input });
+
+export const cancelAdminShift = (id: number, reason: string) =>
+  request<AdminShift>(`/admin/shifts/${id}/cancel`, { method: 'PATCH', body: { reason } });
+
+export const getDelayTolerance = () => request<{ minutes: number }>('/admin/settings/tolerance');
+
+export const setDelayTolerance = (minutes: number) =>
+  request<{ minutes: number }>('/admin/settings/tolerance', { method: 'PATCH', body: { minutes } });
+
+
+// ---------- ADM-04: monitoreo ----------
+
+export type MonitorVehicle = {
+  id: number;
+  code: string;
+  plate: string;
+  lineId: number;
+  lineCode: string | null;
+  lineName: string | null;
+  lineColor: string | null;
+  lineRouteId: number | null;
+  direction: string | null;
+  latitude: number;
+  longitude: number;
+  lastReportedAt: string | null;
+  locationStale: boolean;
+  operationalStatus: OperationalStatus;
+  onTrip: boolean;
+  driver: { id: number; name: string; driverCode: string } | null;
+  pendingRequests: number;
+  passengersOnBoard: number;
+};
+
+export type MonitorVehicleDetail = MonitorVehicle & {
+  capacity: number;
+  shift: {
+    id: number;
+    plannedStartAt: string;
+    plannedEndAt: string;
+    trips: {
+      id: number;
+      sequence: number;
+      status: string;
+      direction: string | null;
+      lineCode: string | null;
+      plannedStartAt: string;
+      plannedEndAt: string;
+      actualStartAt: string | null;
+      actualEndAt: string | null;
+    }[];
+  } | null;
+  stops: {
+    sequence: number;
+    stopId: number;
+    code: string;
+    name: string;
+    latitude: number;
+    longitude: number;
+    pendingRequests: number;
+  }[];
+  incidents: AdminIncident[];
+};
+
+export const getMonitorVehicles = () => request<MonitorVehicle[]>('/admin/monitor/vehicles');
+
+export const getMonitorVehicle = (id: number) => request<MonitorVehicleDetail>(`/admin/monitor/vehicles/${id}`);
