@@ -52,7 +52,7 @@ export function AdminNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'fleet' && styles.navTabActive]}
-        onPress={() => navigateTo('fleet', '/(admin)')}
+        onPress={() => navigateTo('fleet', '/(admin)/fleet')}
       >
         <Text style={[styles.navTabText, active === 'fleet' && styles.navTabTextActive]}>
           Flota

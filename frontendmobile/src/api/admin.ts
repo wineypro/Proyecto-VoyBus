@@ -129,3 +129,106 @@ export const updateAdminRoute = (
 
 export const replaceAdminRouteStops = (id: number, stopIds: number[]) =>
   request<AdminRoute>(`/admin/routes/${id}/stops`, { method: 'PUT', body: { stopIds } });
+
+
+// ---------- ADM-02: conductores ----------
+
+export type AdminDriver = {
+  id: number;
+  name: string;
+  email: string;
+  phone: string | null;
+  driverCode: string;
+  isActive: boolean;
+  updatedAt: string;
+};
+
+export type AdminDriverInput = {
+  name: string;
+  email: string;
+  phone?: string;
+  driverCode: string;
+  password: string;
+};
+
+export const getAdminDrivers = () => request<AdminDriver[]>('/admin/drivers');
+
+export const createAdminDriver = (input: AdminDriverInput) =>
+  request<AdminDriver>('/admin/drivers', { method: 'POST', body: input });
+
+// phone: '' quita el teléfono.
+export const updateAdminDriver = (
+  id: number,
+  input: Partial<Pick<AdminDriverInput, 'name' | 'email' | 'phone' | 'driverCode'>>,
+) => request<AdminDriver>(`/admin/drivers/${id}`, { method: 'PATCH', body: input });
+
+export const setAdminDriverStatus = (id: number, isActive: boolean) =>
+  request<AdminDriver>(`/admin/drivers/${id}/status`, { method: 'PATCH', body: { isActive } });
+
+// ---------- ADM-02: vehículos ----------
+
+export const OPERATIONAL_STATUSES = [
+  'operativo',
+  'operativo con observaciones',
+  'en mantenimiento',
+  'fuera de servicio',
+] as const;
+
+export type OperationalStatus = (typeof OPERATIONAL_STATUSES)[number];
+
+export type AdminVehicle = {
+  id: number;
+  code: string;
+  plate: string;
+  capacity: number;
+  operationalStatus: OperationalStatus;
+  inService: boolean;
+  lineId: number;
+  lineCode: string | null;
+  lineColor: string | null;
+  lineRouteId: number;
+  direction: string | null;
+  lastReportedAt: string;
+  incidentsCount: number;
+  currentDriver: { id: number; name: string; driverCode: string } | null;
+};
+
+export type AdminVehicleInput = {
+  code: string;
+  plate: string;
+  capacity: number;
+  lineId: number;
+  lineRouteId: number;
+};
+
+export type AdminIncident = {
+  id: number;
+  description: string;
+  reportedAt: string;
+  driver: { id: number; name: string; driverCode: string } | null;
+};
+
+export type AdminStatusLog = {
+  id: number;
+  status: OperationalStatus;
+  reason: string | null;
+  changedAt: string;
+  changedBy: string | null;
+};
+
+export const getAdminVehicles = () => request<AdminVehicle[]>('/admin/vehicles');
+
+export const createAdminVehicle = (input: AdminVehicleInput) =>
+  request<AdminVehicle>('/admin/vehicles', { method: 'POST', body: input });
+
+export const updateAdminVehicle = (id: number, input: Partial<AdminVehicleInput>) =>
+  request<AdminVehicle>(`/admin/vehicles/${id}`, { method: 'PATCH', body: input });
+
+export const setAdminVehicleStatus = (id: number, status: OperationalStatus, reason?: string) =>
+  request<AdminVehicle>(`/admin/vehicles/${id}/status`, { method: 'PATCH', body: { status, reason } });
+
+export const getAdminVehicleIncidents = (id: number) =>
+  request<AdminIncident[]>(`/admin/vehicles/${id}/incidents`);
+
+export const getAdminVehicleStatusHistory = (id: number) =>
+  request<AdminStatusLog[]>(`/admin/vehicles/${id}/status-history`);
