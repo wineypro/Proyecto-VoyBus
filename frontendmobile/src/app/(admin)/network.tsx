@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AdminNav } from '@/components/AdminNav';
 import { LinesPanel } from '@/components/admin/LinesPanel';
+import { StopsPanel } from '@/components/admin/StopsPanel';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
@@ -42,7 +43,8 @@ export default function AdminNetworkScreen() {
       </View>
 
       {section === 'lines' ? <LinesPanel /> : null}
-      {section !== 'lines' ? (
+      {section === 'stops' ? <StopsPanel /> : null}
+      {section === 'routes' ? (
         <View style={styles.card}>
           <Text style={styles.cardText}>Esta sección estará disponible en la siguiente parte.</Text>
         </View>

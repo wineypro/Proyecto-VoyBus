@@ -43,3 +43,34 @@ export const updateAdminLine = (id: number, input: Partial<Omit<AdminLineInput, 
 
 export const setAdminLineStatus = (id: number, input: AdminLineStatusInput) =>
   request<AdminLine>(`/admin/lines/${id}/status`, { method: 'PATCH', body: input });
+
+// ---------- ADM-01: paraderos ----------
+
+export type AdminStop = {
+  id: number;
+  code: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  isActive: boolean;
+  routesCount: number;
+  updatedAt: string;
+};
+
+export type AdminStopInput = {
+  code: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+};
+
+export const getAdminStops = () => request<AdminStop[]>('/admin/stops');
+
+export const createAdminStop = (input: AdminStopInput) =>
+  request<AdminStop>('/admin/stops', { method: 'POST', body: input });
+
+export const updateAdminStop = (id: number, input: Partial<AdminStopInput>) =>
+  request<AdminStop>(`/admin/stops/${id}`, { method: 'PATCH', body: input });
+
+export const setAdminStopStatus = (id: number, isActive: boolean) =>
+  request<AdminStop>(`/admin/stops/${id}/status`, { method: 'PATCH', body: { isActive } });
