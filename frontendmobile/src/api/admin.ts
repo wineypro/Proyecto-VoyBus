@@ -294,3 +294,61 @@ export const getDelayTolerance = () => request<{ minutes: number }>('/admin/sett
 
 export const setDelayTolerance = (minutes: number) =>
   request<{ minutes: number }>('/admin/settings/tolerance', { method: 'PATCH', body: { minutes } });
+
+
+// ---------- ADM-04: monitoreo ----------
+
+export type MonitorVehicle = {
+  id: number;
+  code: string;
+  plate: string;
+  lineId: number;
+  lineCode: string | null;
+  lineName: string | null;
+  lineColor: string | null;
+  lineRouteId: number | null;
+  direction: string | null;
+  latitude: number;
+  longitude: number;
+  lastReportedAt: string | null;
+  locationStale: boolean;
+  operationalStatus: OperationalStatus;
+  onTrip: boolean;
+  driver: { id: number; name: string; driverCode: string } | null;
+  pendingRequests: number;
+  passengersOnBoard: number;
+};
+
+export type MonitorVehicleDetail = MonitorVehicle & {
+  capacity: number;
+  shift: {
+    id: number;
+    plannedStartAt: string;
+    plannedEndAt: string;
+    trips: {
+      id: number;
+      sequence: number;
+      status: string;
+      direction: string | null;
+      lineCode: string | null;
+      plannedStartAt: string;
+      plannedEndAt: string;
+      actualStartAt: string | null;
+      actualEndAt: string | null;
+    }[];
+  } | null;
+  stops: {
+    sequence: number;
+    stopId: number;
+    code: string;
+    name: string;
+    latitude: number;
+    longitude: number;
+    pendingRequests: number;
+  }[];
+  incidents: AdminIncident[];
+};
+
+export const getMonitorVehicles = () => request<MonitorVehicle[]>('/admin/monitor/vehicles');
+
+export const getMonitorVehicle = (id: number) => request<MonitorVehicleDetail>(`/admin/monitor/vehicles/${id}`);

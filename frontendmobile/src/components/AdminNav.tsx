@@ -70,7 +70,7 @@ export function AdminNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'monitor' && styles.navTabActive]}
-        onPress={() => navigateTo('monitor', '/(admin)')}
+        onPress={() => navigateTo('monitor', '/(admin)/monitor')}
       >
         <Text style={[styles.navTabText, active === 'monitor' && styles.navTabTextActive]}>
           Monitoreo
