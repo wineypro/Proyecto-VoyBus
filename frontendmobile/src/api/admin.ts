@@ -74,3 +74,58 @@ export const updateAdminStop = (id: number, input: Partial<AdminStopInput>) =>
 
 export const setAdminStopStatus = (id: number, isActive: boolean) =>
   request<AdminStop>(`/admin/stops/${id}/status`, { method: 'PATCH', body: { isActive } });
+
+
+// ---------- ADM-01: recorridos ----------
+
+export const OPERATING_DAYS = [
+  'Lunes a Domingo',
+  'Lunes a Sábado',
+  'Lunes a Viernes',
+  'Sábado y Domingo',
+] as const;
+
+export type AdminRouteStop = {
+  id: number;
+  code: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  isActive: boolean;
+  sequence: number;
+};
+
+export type AdminRoute = {
+  id: number;
+  lineId: number;
+  lineCode: string | null;
+  lineName: string | null;
+  lineColor: string | null;
+  direction: string;
+  operatingDays: string;
+  schedule: string; // "HH:MM - HH:MM"
+  origin: string;
+  destination: string;
+  stops: AdminRouteStop[];
+};
+
+export type AdminRouteInput = {
+  lineId: number;
+  direction: string;
+  operatingDays: string;
+  schedule: string;
+  stopIds: number[];
+};
+
+export const getAdminRoutes = () => request<AdminRoute[]>('/admin/routes');
+
+export const createAdminRoute = (input: AdminRouteInput) =>
+  request<AdminRoute>('/admin/routes', { method: 'POST', body: input });
+
+export const updateAdminRoute = (
+  id: number,
+  input: Partial<Pick<AdminRouteInput, 'direction' | 'operatingDays' | 'schedule'>>,
+) => request<AdminRoute>(`/admin/routes/${id}`, { method: 'PATCH', body: input });
+
+export const replaceAdminRouteStops = (id: number, stopIds: number[]) =>
+  request<AdminRoute>(`/admin/routes/${id}/stops`, { method: 'PUT', body: { stopIds } });
