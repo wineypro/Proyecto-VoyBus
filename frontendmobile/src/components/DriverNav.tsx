@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
-type ActiveTab = 'home' | 'trip' | 'alerts' | 'shifts';
+type ActiveTab = 'home' | 'trip' | 'alerts' | 'shifts' | 'notifications';
 
 type Props = {
   active: ActiveTab;
@@ -61,6 +61,17 @@ export function DriverNav({ active }: Props) {
         </Text>
       </Pressable>
 
+      <Pressable
+        style={[styles.navTab, active === 'notifications' && styles.navTabActive]}
+        onPress={() => navigateTo(active === 'notifications', '/(driver)/notifications')}
+      >
+        <Text
+          style={[styles.navTabText, active === 'notifications' && styles.navTabTextActive]}
+        >
+          Avisos
+        </Text>
+      </Pressable>
+
       <Pressable style={styles.navTab} onPress={handleSignOut}>
         <Text style={styles.navTabText}>Salir</Text>
       </Pressable>
@@ -85,7 +96,7 @@ const makeStyles = (colors: Palette) => {
     },
     navTab: {
       flexGrow: 1,
-      minWidth: 72,
+      minWidth: 64,
       paddingVertical: 10,
       paddingHorizontal: 8,
       borderRadius: 10,
