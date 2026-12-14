@@ -22,7 +22,7 @@ router.patch('/trips/current/location', driverController.updateCurrentLocation);
 router.post('/trips/current/finish', driverController.finishCurrentTrip);
 
 // VEH-02: Recepción de alertas de parada
-router.get('/alerts', notImplemented);
+router.get('/alerts', driverController.getAlerts);
 
 // VEH-03: Turnos, estado del vehículo e incidencias
 router.get('/shifts', notImplemented);

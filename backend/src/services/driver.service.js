@@ -19,6 +19,32 @@ function isLocationStale(lastReportedAt) {
   return Date.now() - new Date(lastReportedAt).getTime() > STALE_LOCATION_MS;
 }
 
+function findClosestStopSequence(vehicle, orderedStops) {
+  if (
+    !vehicle ||
+    typeof vehicle.latitude !== 'number' ||
+    typeof vehicle.longitude !== 'number' ||
+    orderedStops.length === 0
+  ) {
+    return null;
+  }
+
+  let closestSeq = orderedStops[0].sequence;
+  let minDistSq = Infinity;
+
+  for (const stop of orderedStops) {
+    const dLat = stop.latitude - vehicle.latitude;
+    const dLon = stop.longitude - vehicle.longitude;
+    const distSq = dLat * dLat + dLon * dLon;
+    if (distSq < minDistSq) {
+      minDistSq = distSq;
+      closestSeq = stop.sequence;
+    }
+  }
+
+  return closestSeq;
+}
+
 function serializeVehicle(v) {
   if (!v) return null;
   return {
@@ -344,10 +370,107 @@ async function finishCurrentTrip(driverId) {
   };
 }
 
+async function getAlerts(driverId) {
+  const now = new Date();
+  const activeTrip = await findActiveTripRecord(driverId);
+
+  if (!activeTrip || !activeTrip.shift?.vehicle) {
+    return {
+      activeTripId: null,
+      vehicleId: null,
+      lineRouteId: null,
+      currentStopSequence: null,
+      totalRequests: 0,
+      alerts: [],
+      checkedAt: now,
+    };
+  }
+
+  const vehicle = activeTrip.shift.vehicle;
+  const serializedTrip = serializeTrip(activeTrip);
+  const orderedStops = serializedTrip.stops || [];
+  const stopById = new Map(orderedStops.map((s) => [s.stopId, s]));
+
+  const currentStopSequence = findClosestStopSequence(vehicle, orderedStops);
+
+  // Cierra automáticamente solicitudes de paraderos ya superados por el vehículo
+  if (currentStopSequence !== null) {
+    await StopRequest.update(
+      { status: 'closed', closeReason: 'stop_passed', closedAt: now },
+      {
+        where: {
+          vehicleId: vehicle.id,
+          lineRouteId: activeTrip.lineRouteId,
+          status: { [Op.in]: ['sent', 'upcoming'] },
+          stopSequence: { [Op.lt]: currentStopSequence },
+        },
+      },
+    );
+  }
+
+  const whereClause = {
+    vehicleId: vehicle.id,
+    lineRouteId: activeTrip.lineRouteId,
+    status: { [Op.in]: ['sent', 'upcoming'] },
+  };
+
+  if (currentStopSequence !== null) {
+    whereClause.stopSequence = { [Op.gte]: currentStopSequence };
+  }
+
+  const pendingRequests = await StopRequest.findAll({
+    where: whereClause,
+    order: [
+      ['stopSequence', 'ASC'],
+      ['requestedAt', 'ASC'],
+    ],
+  });
+
+  const grouped = new Map();
+  for (const req of pendingRequests) {
+    const key = req.stopId;
+    const stopMeta = stopById.get(req.stopId);
+    const existing = grouped.get(key);
+
+    if (!existing) {
+      grouped.set(key, {
+        stopId: req.stopId,
+        stopCode: stopMeta?.code || `PAR-${req.stopId}`,
+        stopName: stopMeta?.name || `Paradero #${req.stopId}`,
+        stopSequence: req.stopSequence,
+        requestCount: 1,
+        requestIds: [req.id],
+        latestRequestedAt: req.requestedAt,
+      });
+    } else {
+      existing.requestCount += 1;
+      existing.requestIds.push(req.id);
+      if (new Date(req.requestedAt) > new Date(existing.latestRequestedAt)) {
+        existing.latestRequestedAt = req.requestedAt;
+      }
+    }
+  }
+
+  const alerts = Array.from(grouped.values()).sort(
+    (a, b) => a.stopSequence - b.stopSequence,
+  );
+
+  return {
+    activeTripId: activeTrip.id,
+    vehicleId: vehicle.id,
+    lineRouteId: activeTrip.lineRouteId,
+    currentStopSequence,
+    totalRequests: pendingRequests.length,
+    alerts,
+    checkedAt: now,
+  };
+}
+
 module.exports = {
   getAssignment,
   getCurrentTrip,
   startTrip,
   updateCurrentLocation,
   finishCurrentTrip,
+  getAlerts,
 };

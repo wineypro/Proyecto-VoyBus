@@ -75,10 +75,20 @@ async function finishCurrentTrip(req, res, next) {
   }
 }
 
+async function getAlerts(req, res, next) {
+  try {
+    const data = await driverService.getAlerts(req.auth.user.id);
+    return ok(res, data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   getAssignment,
   getCurrentTrip,
   startTrip,
   updateCurrentLocation,
   finishCurrentTrip,
+  getAlerts,
 };
