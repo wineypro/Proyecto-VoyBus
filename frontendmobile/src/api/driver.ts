@@ -129,6 +129,7 @@ export type DriverShiftDetail = {
   startDelayMinutes: number | null;
   endDelayMinutes: number | null;
   isDelayed: boolean;
+  isEarlyEnd: boolean;
   vehicle: DriverVehicle | null;
   trips: DriverTrip[];
 };

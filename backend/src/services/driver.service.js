@@ -140,6 +140,7 @@ function serializeShift(shift, toleranceMinutes) {
   const isStartDelayed =
     startDelayMinutes !== null && startDelayMinutes > toleranceMinutes;
   const isEndDelayed = endDelayMinutes !== null && endDelayMinutes > toleranceMinutes;
+  const isEarlyEnd = endDelayMinutes !== null && endDelayMinutes < -toleranceMinutes;
 
   return {
     id: shift.id,
@@ -157,6 +158,7 @@ function serializeShift(shift, toleranceMinutes) {
     startDelayMinutes,
     endDelayMinutes,
     isDelayed: isStartDelayed || isEndDelayed,
+    isEarlyEnd,
     vehicle: serializeVehicle(shift.vehicle),
     trips: (shift.trips || [])
       .sort((a, b) => a.sequence - b.sequence)
@@ -321,6 +323,14 @@ async function startTrip(driverId, { shiftTripId } = {}) {
       404,
       'NO_ASSIGNED_SHIFT',
       'No tienes un turno ni vehículo asignado para iniciar un viaje.',
+    );
+  }
+
+  if (shift.status !== 'in_progress') {
+    throw new AppError(
+      409,
+      'SHIFT_NOT_STARTED',
+      'Debes iniciar tu turno en la pestaña Turnos antes de comenzar un viaje.',
     );
   }
 

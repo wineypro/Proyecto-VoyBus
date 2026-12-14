@@ -58,14 +58,9 @@ export default function DriverShiftsScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
-  // Estado del vehículo
   const [selectedStatus, setSelectedStatus] = useState<OperationalStatus>('operativo');
   const [statusReason, setStatusReason] = useState('');
-
-  // Incidencia
   const [incidentText, setIncidentText] = useState('');
-
-  // Justificaciones por turno
   const [justifications, setJustifications] = useState<Record<number, string>>({});
 
   const loadShifts = useCallback(async () => {
@@ -289,85 +284,101 @@ export default function DriverShiftsScreen() {
             {!data?.shifts.length ? (
               <Text style={styles.muted}>No tienes turnos registrados.</Text>
             ) : (
-              data.shifts.map((shift) => (
-                <View key={shift.id} style={styles.shiftBox}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.shiftTitle}>
-                      Turno #{shift.id} · {shift.vehicle?.code ?? 'Sin vehículo'}
-                    </Text>
-                    <View
-                      style={[
-                        styles.badge,
-                        shift.isDelayed ? styles.delayBadge : styles.normalBadge,
-                      ]}
-                    >
-                      <Text style={styles.badgeText}>
-                        {shift.isDelayed ? 'Con atraso' : SHIFT_STATUS_LABELS[shift.status]}
+              data.shifts.map((shift) => {
+                const badgeLabel = shift.isDelayed
+                  ? 'Con atraso'
+                  : shift.isEarlyEnd
+                    ? 'Término anticipado'
+                    : SHIFT_STATUS_LABELS[shift.status];
+
+                return (
+                  <View key={shift.id} style={styles.shiftBox}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.shiftTitle}>
+                        Turno #{shift.id} · {shift.vehicle?.code ?? 'Sin vehículo'}
                       </Text>
+                      <View
+                        style={[
+                          styles.badge,
+                          shift.isDelayed || shift.isEarlyEnd
+                            ? styles.delayBadge
+                            : styles.normalBadge,
+                        ]}
+                      >
+                        <Text style={styles.badgeText}>{badgeLabel}</Text>
+                      </View>
+                    </View>
+
+                    <Text style={styles.muted}>
+                      Planificado: {formatDateTime(shift.plannedStartAt)} →{' '}
+                      {formatDateTime(shift.plannedEndAt)}
+                    </Text>
+                    <Text style={styles.muted}>
+                      Real: {formatDateTime(shift.actualStartAt)} →{' '}
+                      {formatDateTime(shift.actualEndAt)}
+                    </Text>
+                    <Text style={styles.muted}>
+                      Estado inicial: {shift.initialVehicleStatus ?? '--'} · Estado final:{' '}
+                      {shift.finalVehicleStatus ?? '--'}
+                    </Text>
+
+                    {shift.isDelayed && (
+                      <Text style={styles.delayText}>
+                        Atraso detectado (inicio: {shift.startDelayMinutes ?? 0} min · término:{' '}
+                        {shift.endDelayMinutes ?? 0} min).
+                      </Text>
+                    )}
+
+                    {shift.isEarlyEnd && (
+                      <Text style={styles.delayText}>
+                        Término anticipado ({Math.abs(shift.endDelayMinutes ?? 0)} min antes de lo
+                        planificado).
+                      </Text>
+                    )}
+
+                    {shift.status === 'scheduled' && (
+                      <Pressable
+                        style={[styles.primaryBtn, submitting && styles.disabledBtn]}
+                        disabled={submitting}
+                        onPress={() => handleStartShift(shift.id)}
+                      >
+                        <Text style={styles.primaryBtnText}>Iniciar turno</Text>
+                      </Pressable>
+                    )}
+
+                    {shift.status === 'in_progress' && (
+                      <Pressable
+                        style={[styles.dangerBtn, submitting && styles.disabledBtn]}
+                        disabled={submitting}
+                        onPress={() => handleFinishShiftPress(shift.id)}
+                      >
+                        <Text style={styles.dangerBtnText}>Finalizar turno</Text>
+                      </Pressable>
+                    )}
+
+                    {/* Justificación de atraso / término anticipado */}
+                    <View style={styles.justBox}>
+                      <Text style={styles.metaLabel}>Justificación / observación del turno</Text>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Ej: Congestión vehicular en Av. Grecia"
+                        placeholderTextColor={colors.text + '80'}
+                        value={justifications[shift.id] ?? ''}
+                        onChangeText={(txt) =>
+                          setJustifications((prev) => ({ ...prev, [shift.id]: txt }))
+                        }
+                      />
+                      <Pressable
+                        style={[styles.secondaryBtn, submitting && styles.disabledBtn]}
+                        disabled={submitting}
+                        onPress={() => handleSaveJustification(shift.id)}
+                      >
+                        <Text style={styles.secondaryBtnText}>Guardar justificación</Text>
+                      </Pressable>
                     </View>
                   </View>
-
-                  <Text style={styles.muted}>
-                    Planificado: {formatDateTime(shift.plannedStartAt)} →{' '}
-                    {formatDateTime(shift.plannedEndAt)}
-                  </Text>
-                  <Text style={styles.muted}>
-                    Real: {formatDateTime(shift.actualStartAt)} → {formatDateTime(shift.actualEndAt)}
-                  </Text>
-                  <Text style={styles.muted}>
-                    Estado inicial: {shift.initialVehicleStatus ?? '--'} · Estado final:{' '}
-                    {shift.finalVehicleStatus ?? '--'}
-                  </Text>
-
-                  {shift.isDelayed && (
-                    <Text style={styles.delayText}>
-                      Atraso detectado (inicio: {shift.startDelayMinutes ?? 0} min · término:{' '}
-                      {shift.endDelayMinutes ?? 0} min).
-                    </Text>
-                  )}
-
-                  {shift.status === 'scheduled' && (
-                    <Pressable
-                      style={[styles.primaryBtn, submitting && styles.disabledBtn]}
-                      disabled={submitting}
-                      onPress={() => handleStartShift(shift.id)}
-                    >
-                      <Text style={styles.primaryBtnText}>Iniciar turno</Text>
-                    </Pressable>
-                  )}
-
-                  {shift.status === 'in_progress' && (
-                    <Pressable
-                      style={[styles.dangerBtn, submitting && styles.disabledBtn]}
-                      disabled={submitting}
-                      onPress={() => handleFinishShiftPress(shift.id)}
-                    >
-                      <Text style={styles.dangerBtnText}>Finalizar turno</Text>
-                    </Pressable>
-                  )}
-
-                  {/* Justificación de atraso (sin alterar horas originales) */}
-                  <View style={styles.justBox}>
-                    <Text style={styles.metaLabel}>Justificación de atraso / observación</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Ej: Congestión vehicular en Av. Grecia"
-                      placeholderTextColor={colors.text + '80'}
-                      value={justifications[shift.id] ?? ''}
-                      onChangeText={(txt) =>
-                        setJustifications((prev) => ({ ...prev, [shift.id]: txt }))
-                      }
-                    />
-                    <Pressable
-                      style={[styles.secondaryBtn, submitting && styles.disabledBtn]}
-                      disabled={submitting}
-                      onPress={() => handleSaveJustification(shift.id)}
-                    >
-                      <Text style={styles.secondaryBtnText}>Guardar justificación</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ))
+                );
+              })
             )}
           </View>
 

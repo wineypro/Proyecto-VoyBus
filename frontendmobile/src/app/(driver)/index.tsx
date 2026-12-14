@@ -126,12 +126,10 @@ export default function DriverHomeScreen() {
     loadData();
   }, [loadData]);
 
-  // Reinicia el registro de solicitudes ya notificadas cuando cambia el viaje activo
   useEffect(() => {
     seenRequestIdsRef.current.clear();
   }, [activeTrip?.id]);
 
-  // Envía punto GPS al backend
   const sendCurrentGps = useCallback(async () => {
     if (sendingRef.current) return;
     sendingRef.current = true;
@@ -162,7 +160,6 @@ export default function DriverHomeScreen() {
     }
   }, []);
 
-  // Consulta alertas de parada pendientes sin bloquear la vista (VEH-02)
   const pollAlerts = useCallback(async () => {
     try {
       const res = await getDriverAlerts();
@@ -188,7 +185,6 @@ export default function DriverHomeScreen() {
     }
   }, []);
 
-  // Mientras hay viaje en curso: envía GPS cada 5s y consulta alertas cada 4s
   useEffect(() => {
     if (!activeTrip) return;
 
@@ -215,6 +211,11 @@ export default function DriverHomeScreen() {
   const handleStartTrip = async (shiftTripId?: number) => {
     setErrorMsg(null);
     setInfoMsg(null);
+
+    if (assignment?.shift?.status !== 'in_progress') {
+      setErrorMsg('Debes iniciar tu turno en la pestaña Turnos antes de comenzar un viaje.');
+      return;
+    }
 
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
@@ -311,6 +312,7 @@ export default function DriverHomeScreen() {
   const lineColor =
     activeTrip?.route?.line?.color ?? assignment?.vehicle?.line?.color ?? colors.primary;
   const nextPendingTrip = assignment?.trips.find((t) => t.status === 'pending') ?? null;
+  const isShiftActive = assignment?.shift?.status === 'in_progress';
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -483,6 +485,15 @@ export default function DriverHomeScreen() {
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>Viajes del turno</Text>
 
+              {!isShiftActive && (
+                <View style={styles.staleBox}>
+                  <Text style={styles.staleTitle}>Turno aún no iniciado</Text>
+                  <Text style={styles.staleText}>
+                    Ve a la pestaña Turnos e inicia tu turno para poder comenzar los viajes.
+                  </Text>
+                </View>
+              )}
+
               {assignment.trips.map((trip) => (
                 <View key={trip.id} style={styles.tripRow}>
                   <View style={styles.flex1}>
@@ -499,8 +510,11 @@ export default function DriverHomeScreen() {
 
               {nextPendingTrip ? (
                 <Pressable
-                  style={[styles.primaryBtn, submitting && styles.disabledBtn]}
-                  disabled={submitting}
+                  style={[
+                    styles.primaryBtn,
+                    (submitting || !isShiftActive) && styles.disabledBtn,
+                  ]}
+                  disabled={submitting || !isShiftActive}
                   onPress={() => handleStartTrip(nextPendingTrip.id)}
                 >
                   <Text style={styles.primaryBtnText}>
