@@ -108,6 +108,55 @@ export type DriverAlertsResponse = {
   checkedAt: string;
 };
 
+export type OperationalStatus =
+  | 'operativo'
+  | 'operativo con observaciones'
+  | 'fuera de servicio';
+
+export type DriverShiftDetail = {
+  id: number;
+  driverId: number;
+  vehicleId: number;
+  status: 'scheduled' | 'in_progress' | 'completed';
+  plannedStartAt: string;
+  plannedEndAt: string;
+  actualStartAt: string | null;
+  actualEndAt: string | null;
+  initialVehicleStatus: OperationalStatus | null;
+  finalVehicleStatus: OperationalStatus | null;
+  justification: string | null;
+  delayToleranceMinutes: number;
+  startDelayMinutes: number | null;
+  endDelayMinutes: number | null;
+  isDelayed: boolean;
+  vehicle: DriverVehicle | null;
+  trips: DriverTrip[];
+};
+
+export type DriverIncident = {
+  id: number;
+  vehicleId: number;
+  driverId: number;
+  description: string;
+  reportedAt: string;
+};
+
+export type DriverVehicleStatusLog = {
+  id: number;
+  vehicleId: number;
+  status: OperationalStatus;
+  reason: string | null;
+  changedByUserId: number;
+  changedAt: string;
+};
+
+export type DriverShiftsResponse = {
+  delayToleranceMinutes: number;
+  shifts: DriverShiftDetail[];
+  incidents: DriverIncident[];
+  statusLogs: DriverVehicleStatusLog[];
+};
+
 export async function getDriverAssignment() {
   return request<DriverAssignmentResponse>('/driver/assignment');
 }
@@ -138,4 +187,69 @@ export async function finishDriverTrip() {
 
 export async function getDriverAlerts() {
   return request<DriverAlertsResponse>('/driver/alerts');
+}
+
+export async function getDriverShifts() {
+  return request<DriverShiftsResponse>('/driver/shifts');
+}
+
+export async function startDriverShift(
+  shiftId: number,
+  vehicleStatus?: OperationalStatus,
+  reason?: string,
+) {
+  return request<DriverShiftDetail>(`/driver/shifts/${shiftId}/start`, {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(vehicleStatus ? { vehicleStatus } : {}),
+      ...(reason?.trim() ? { reason: reason.trim() } : {}),
+    }),
+  });
+}
+
+export async function finishDriverShift(
+  shiftId: number,
+  vehicleStatus?: OperationalStatus,
+  reason?: string,
+) {
+  return request<DriverShiftDetail>(`/driver/shifts/${shiftId}/finish`, {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(vehicleStatus ? { vehicleStatus } : {}),
+      ...(reason?.trim() ? { reason: reason.trim() } : {}),
+    }),
+  });
+}
+
+export async function updateDriverVehicleStatus(
+  operationalStatus: OperationalStatus,
+  reason?: string,
+) {
+  return request<{ vehicle: DriverVehicle; log: DriverVehicleStatusLog }>(
+    '/driver/vehicle/status',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        operationalStatus,
+        ...(reason?.trim() ? { reason: reason.trim() } : {}),
+      }),
+    },
+  );
+}
+
+export async function createDriverIncident(description: string) {
+  return request<DriverIncident>('/driver/incidents', {
+    method: 'POST',
+    body: JSON.stringify({ description: description.trim() }),
+  });
+}
+
+export async function updateDriverShiftJustification(
+  shiftId: number,
+  justification: string,
+) {
+  return request<DriverShiftDetail>(`/driver/shifts/${shiftId}/justification`, {
+    method: 'PATCH',
+    body: JSON.stringify({ justification: justification.trim() }),
+  });
 }
