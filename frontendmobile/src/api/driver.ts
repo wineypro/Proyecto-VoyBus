@@ -88,6 +88,26 @@ export type FinishTripResponse = {
   unlinkedPassengers: number;
 };
 
+export type DriverStopAlert = {
+  stopId: number;
+  stopCode: string;
+  stopName: string;
+  stopSequence: number;
+  requestCount: number;
+  requestIds: number[];
+  latestRequestedAt: string;
+};
+
+export type DriverAlertsResponse = {
+  activeTripId: number | null;
+  vehicleId: number | null;
+  lineRouteId: number | null;
+  currentStopSequence: number | null;
+  totalRequests: number;
+  alerts: DriverStopAlert[];
+  checkedAt: string;
+};
+
 export async function getDriverAssignment() {
   return request<DriverAssignmentResponse>('/driver/assignment');
 }
@@ -114,4 +134,8 @@ export async function finishDriverTrip() {
   return request<FinishTripResponse>('/driver/trips/current/finish', {
     method: 'POST',
   });
+}
+
+export async function getDriverAlerts() {
+  return request<DriverAlertsResponse>('/driver/alerts');
 }

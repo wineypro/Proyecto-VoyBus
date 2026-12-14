@@ -52,7 +52,7 @@ export function DriverNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'alerts' && styles.navTabActive]}
-        onPress={() => navigateTo('alerts', '/(driver)')}
+        onPress={() => navigateTo('alerts', '/(driver)/alerts')}
       >
         <Text style={[styles.navTabText, active === 'alerts' && styles.navTabTextActive]}>
           Alertas
