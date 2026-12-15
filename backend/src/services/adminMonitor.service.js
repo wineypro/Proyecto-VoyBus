@@ -29,32 +29,46 @@ const vehicleInclude = [
 
 const driverView = (u) => (u ? { id: u.id, name: u.name, driverCode: u.driverCode } : null);
 
-// Conductor de un vehículo: el del viaje en curso; si no hay, el de un turno que esté en su horario.
+// Turno de cada vehículo: primero el del viaje en curso (aunque el turno ya haya pasado su hora planificada,
+// porque un viaje en curso sigue siendo del conductor que lo inició); si no hay, el turno que esté en su horario.
+const shiftInclude = [
+  { model: User, as: 'driver' },
+  { model: ShiftTrip, as: 'trips', include: [{ model: LineRoute, as: 'lineRoute', include: [{ model: Line, as: 'line' }] }] },
+];
+const shiftOrder = [
+  ['plannedStartAt', 'ASC'],
+  [{ model: ShiftTrip, as: 'trips' }, 'sequence', 'ASC'],
+];
+
 async function currentShifts(vehicleIds) {
   const result = new Map();
   if (vehicleIds.length === 0) return result;
-  const now = new Date();
-  const shifts = await Shift.findAll({
-    where: {
-      vehicleId: vehicleIds,
-      status: { [Op.in]: ['scheduled', 'in_progress'] },
-      plannedStartAt: { [Op.lte]: now },
-      plannedEndAt: { [Op.gte]: now },
-    },
-    include: [
-      { model: User, as: 'driver' },
-      { model: ShiftTrip, as: 'trips', include: [{ model: LineRoute, as: 'lineRoute', include: [{ model: Line, as: 'line' }] }] },
-    ],
-    order: [
-      ['plannedStartAt', 'ASC'],
-      [{ model: ShiftTrip, as: 'trips' }, 'sequence', 'ASC'],
-    ],
+
+  const active = await ShiftTrip.findAll({
+    where: { status: 'in_progress' },
+    attributes: ['id', 'shiftId'],
+    include: [{ model: Shift, as: 'shift', attributes: ['id', 'vehicleId'], where: { vehicleId: vehicleIds } }],
   });
-  for (const s of shifts) {
-    const prev = result.get(s.vehicleId);
-    const hasActive = s.trips.some((t) => t.status === 'in_progress');
-    const prevActive = prev?.trips.some((t) => t.status === 'in_progress');
-    if (!prev || (hasActive && !prevActive)) result.set(s.vehicleId, s);
+  const activeShiftIds = [...new Set(active.map((t) => t.shiftId))];
+  if (activeShiftIds.length > 0) {
+    const shifts = await Shift.findAll({ where: { id: activeShiftIds }, include: shiftInclude, order: shiftOrder });
+    for (const sh of shifts) result.set(sh.vehicleId, sh);
+  }
+
+  const rest = vehicleIds.filter((id) => !result.has(id));
+  if (rest.length > 0) {
+    const now = new Date();
+    const shifts = await Shift.findAll({
+      where: {
+        vehicleId: rest,
+        status: { [Op.in]: ['scheduled', 'in_progress'] },
+        plannedStartAt: { [Op.lte]: now },
+        plannedEndAt: { [Op.gte]: now },
+      },
+      include: shiftInclude,
+      order: shiftOrder,
+    });
+    for (const sh of shifts) if (!result.has(sh.vehicleId)) result.set(sh.vehicleId, sh);
   }
   return result;
 }
