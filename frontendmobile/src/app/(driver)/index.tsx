@@ -13,10 +13,12 @@ import {
 
 import {
   DriverAssignmentResponse,
+  DriverStopAlert,
   DriverTrip,
   DriverVehicle,
   finishDriverTrip,
   getCurrentDriverTrip,
+  getDriverAlerts,
   getDriverAssignment,
   startDriverTrip,
   updateDriverLocation,
@@ -26,8 +28,10 @@ import { DriverNav } from '@/components/DriverNav';
 import { OsmMap } from '@/components/OsmMap';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
+import { playStopAlertSound } from '@/utils/alertSound';
 
 const GPS_INTERVAL_MS = 5000;
+const ALERTS_INTERVAL_MS = 4000;
 const STALE_MS = 20000;
 
 function formatTime(iso?: string | null) {
@@ -65,10 +69,14 @@ export default function DriverHomeScreen() {
     null,
   );
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [alerts, setAlerts] = useState<DriverStopAlert[]>([]);
+  const [totalRequests, setTotalRequests] = useState(0);
+  const [alertsOffline, setAlertsOffline] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const sendingRef = useRef(false);
+  const seenRequestIdsRef = useRef<Set<number>>(new Set());
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -95,6 +103,8 @@ export default function DriverHomeScreen() {
         setActiveTrip(null);
         setLiveVehicle(assignData.vehicle);
         setLocationStale(false);
+        setAlerts([]);
+        setTotalRequests(0);
         if (assignData.vehicle) {
           setLastCoords({
             latitude: assignData.vehicle.latitude,
@@ -116,7 +126,10 @@ export default function DriverHomeScreen() {
     loadData();
   }, [loadData]);
 
-  // Solicita permiso de ubicación y envía un punto GPS al backend
+  useEffect(() => {
+    seenRequestIdsRef.current.clear();
+  }, [activeTrip?.id]);
+
   const sendCurrentGps = useCallback(async () => {
     if (sendingRef.current) return;
     sendingRef.current = true;
@@ -141,19 +154,45 @@ export default function DriverHomeScreen() {
           : prev,
       );
     } catch {
-      // Si se pierde señal GPS o conexión, conservamos la última ubicación y marcamos atraso
       setLocationStale(true);
     } finally {
       sendingRef.current = false;
     }
   }, []);
 
-  // Mientras hay viaje en curso, envía GPS cada 5 s y revisa si la señal quedó atrasada
+  const pollAlerts = useCallback(async () => {
+    try {
+      const res = await getDriverAlerts();
+      setAlerts(res.alerts);
+      setTotalRequests(res.totalRequests);
+      setAlertsOffline(false);
+
+      let hasNewRequest = false;
+      for (const alert of res.alerts) {
+        for (const reqId of alert.requestIds) {
+          if (!seenRequestIdsRef.current.has(reqId)) {
+            seenRequestIdsRef.current.add(reqId);
+            hasNewRequest = true;
+          }
+        }
+      }
+
+      if (hasNewRequest) {
+        playStopAlertSound();
+      }
+    } catch {
+      setAlertsOffline(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (!activeTrip) return;
 
     sendCurrentGps();
+    pollAlerts();
+
     const gpsTimer = setInterval(sendCurrentGps, GPS_INTERVAL_MS);
+    const alertsTimer = setInterval(pollAlerts, ALERTS_INTERVAL_MS);
     const staleTimer = setInterval(() => {
       if (!lastUpdatedAt) return;
       const elapsed = Date.now() - new Date(lastUpdatedAt).getTime();
@@ -164,15 +203,20 @@ export default function DriverHomeScreen() {
 
     return () => {
       clearInterval(gpsTimer);
+      clearInterval(alertsTimer);
       clearInterval(staleTimer);
     };
-  }, [activeTrip, sendCurrentGps, lastUpdatedAt]);
+  }, [activeTrip, sendCurrentGps, pollAlerts, lastUpdatedAt]);
 
   const handleStartTrip = async (shiftTripId?: number) => {
     setErrorMsg(null);
     setInfoMsg(null);
 
-    // Validación VEH-01: verificar permiso de ubicación antes de iniciar
+    if (assignment?.shift?.status !== 'in_progress') {
+      setErrorMsg('Debes iniciar tu turno en la pestaña Turnos antes de comenzar un viaje.');
+      return;
+    }
+
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
       setErrorMsg(
@@ -187,7 +231,7 @@ export default function DriverHomeScreen() {
       if (started) {
         setActiveTrip(started.trip);
         setLiveVehicle(started.vehicle);
-        setInfoMsg('Viaje iniciado. Compartiendo ubicación GPS en tiempo real.');
+        setInfoMsg('Viaje iniciado. Compartiendo ubicación GPS y escuchando alertas de parada.');
         await loadData();
       }
     } catch (err) {
@@ -205,6 +249,8 @@ export default function DriverHomeScreen() {
       const res = await finishDriverTrip();
       setActiveTrip(null);
       setLocationStale(false);
+      setAlerts([]);
+      setTotalRequests(0);
       setInfoMsg(
         `Viaje finalizado a las ${formatTime(res.actualEndAt)}. Pasajeros desvinculados: ${res.unlinkedPassengers}.`,
       );
@@ -266,6 +312,7 @@ export default function DriverHomeScreen() {
   const lineColor =
     activeTrip?.route?.line?.color ?? assignment?.vehicle?.line?.color ?? colors.primary;
   const nextPendingTrip = assignment?.trips.find((t) => t.status === 'pending') ?? null;
+  const isShiftActive = assignment?.shift?.status === 'in_progress';
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -302,6 +349,45 @@ export default function DriverHomeScreen() {
         </View>
       ) : (
         <View style={styles.sectionGap}>
+          {/* Banner automático de alertas de parada (VEH-02, no bloqueante) */}
+          {activeTrip && alerts.length > 0 && (
+            <View style={styles.alertBanner}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.alertBannerTitle}>
+                  Solicitudes de parada pendientes ({totalRequests})
+                </Text>
+                <Text style={styles.alertBannerBadge}>Próxima: #{alerts[0].stopSequence}</Text>
+              </View>
+              {alerts.map((item) => (
+                <View key={item.stopId} style={styles.alertRow}>
+                  <View style={styles.flex1}>
+                    <Text style={styles.alertStopName}>
+                      {item.stopSequence}. {item.stopName}
+                    </Text>
+                    <Text style={styles.alertStopMeta}>
+                      Código {item.stopCode} · Última: {formatTime(item.latestRequestedAt)}
+                    </Text>
+                  </View>
+                  <View style={styles.alertCountPill}>
+                    <Text style={styles.alertCountText}>
+                      {item.requestCount} {item.requestCount === 1 ? 'solicitud' : 'solicitudes'}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {activeTrip && alertsOffline && (
+            <View style={styles.staleBox}>
+              <Text style={styles.staleTitle}>Sin conexión con alertas</Text>
+              <Text style={styles.staleText}>
+                Se reintentará automáticamente. Al reconectar verás solo paraderos futuros sin
+                repetir avisos.
+              </Text>
+            </View>
+          )}
+
           {/* Tarjeta de asignación */}
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Tu asignación</Text>
@@ -396,9 +482,17 @@ export default function DriverHomeScreen() {
               </Pressable>
             </View>
           ) : (
-            /* Sin viaje en curso: iniciar siguiente viaje del turno */
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>Viajes del turno</Text>
+
+              {!isShiftActive && (
+                <View style={styles.staleBox}>
+                  <Text style={styles.staleTitle}>Turno aún no iniciado</Text>
+                  <Text style={styles.staleText}>
+                    Ve a la pestaña Turnos e inicia tu turno para poder comenzar los viajes.
+                  </Text>
+                </View>
+              )}
 
               {assignment.trips.map((trip) => (
                 <View key={trip.id} style={styles.tripRow}>
@@ -416,8 +510,11 @@ export default function DriverHomeScreen() {
 
               {nextPendingTrip ? (
                 <Pressable
-                  style={[styles.primaryBtn, submitting && styles.disabledBtn]}
-                  disabled={submitting}
+                  style={[
+                    styles.primaryBtn,
+                    (submitting || !isShiftActive) && styles.disabledBtn,
+                  ]}
+                  disabled={submitting || !isShiftActive}
                   onPress={() => handleStartTrip(nextPendingTrip.id)}
                 >
                   <Text style={styles.primaryBtnText}>
@@ -461,6 +558,39 @@ const makeStyles = (colors: Palette) =>
       marginBottom: 14,
     },
     infoText: { color: colors.onPrimary, fontWeight: '600', fontSize: 13 },
+    alertBanner: {
+      backgroundColor: colors.accent,
+      borderRadius: 14,
+      padding: 14,
+      gap: 10,
+    },
+    alertBannerTitle: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+    alertBannerBadge: {
+      color: '#FFFFFF',
+      fontWeight: '700',
+      fontSize: 12,
+      backgroundColor: 'rgba(0,0,0,0.2)',
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+    },
+    alertRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: 'rgba(255,255,255,0.16)',
+      padding: 10,
+      borderRadius: 10,
+    },
+    alertStopName: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+    alertStopMeta: { color: '#FFFFFF', opacity: 0.9, fontSize: 11 },
+    alertCountPill: {
+      backgroundColor: '#FFFFFF',
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+    },
+    alertCountText: { color: colors.accent, fontWeight: '700', fontSize: 12 },
     staleBox: {
       backgroundColor: colors.white,
       borderWidth: 1,

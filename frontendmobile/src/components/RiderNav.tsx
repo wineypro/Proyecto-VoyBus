@@ -8,7 +8,14 @@ import { t } from '@/i18n';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
-type ActiveTab = 'lines' | 'stops' | 'trip' | 'profile' | 'history' | 'account';
+type ActiveTab =
+  | 'lines'
+  | 'stops'
+  | 'trip'
+  | 'notifications'
+  | 'profile'
+  | 'history'
+  | 'account';
 
 type Props = {
   active: ActiveTab;
@@ -56,6 +63,17 @@ export function RiderNav({ active, onNavigateAttempt }: Props) {
       >
         <Text style={[styles.navTabText, active === 'trip' && styles.navTabTextActive]}>
           Viajar
+        </Text>
+      </Pressable>
+
+      <Pressable
+        style={[styles.navTab, active === 'notifications' && styles.navTabActive]}
+        onPress={() => navigateTo('notifications', '/notifications')}
+      >
+        <Text
+          style={[styles.navTabText, active === 'notifications' && styles.navTabTextActive]}
+        >
+          Avisos
         </Text>
       </Pressable>
 

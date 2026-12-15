@@ -14,5 +14,6 @@ router.use('/boardings', require('./boardings.routes'));
 router.use('/stop-requests', require('./stopRequests.routes'));
 router.use('/admin', require('./admin.routes'));
 router.use('/driver', require('./driver.routes'));
+router.use('/notifications', require('./notifications.routes'));
 
 module.exports = router;

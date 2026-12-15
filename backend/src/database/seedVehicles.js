@@ -1,6 +1,6 @@
 const { sequelize, Line, LineRoute, RouteStop, Stop, Vehicle } = require('../models');
 
-// Seed idempotente de vehículos demo en circulación para probar RED-03
+// Seed idempotente de 10 vehículos demo (8 en servicio en rutas activas + 2 fuera de servicio)
 async function seedVehicles() {
   const routes = await LineRoute.findAll({
     include: [
@@ -14,9 +14,21 @@ async function seedVehicles() {
     order: [['id', 'ASC']],
   });
 
-  let counter = 1;
-  for (const route of routes) {
-    if (!route.line || route.line.status !== 'active') continue;
+  const activeRoutes = routes.filter((r) => r.line && r.line.status === 'active');
+  const suspendedRoutes = routes.filter((r) => r.line && r.line.status !== 'active');
+
+  if (activeRoutes.length === 0) {
+    console.log('No hay recorridos activos para poblar vehículos.');
+    return;
+  }
+
+  const totalVehicles = 10;
+  let inServiceCount = 0;
+
+  for (let i = 1; i <= totalVehicles; i++) {
+    const isSuspendedSlot = i > 8 && suspendedRoutes.length > 0;
+    const pool = isSuspendedSlot ? suspendedRoutes : activeRoutes;
+    const route = pool[(i - 1) % pool.length];
 
     const orderedStops = [...(route.routeStops || [])]
       .sort((a, b) => a.sequence - b.sequence)
@@ -25,10 +37,13 @@ async function seedVehicles() {
 
     if (orderedStops.length === 0) continue;
 
-    // Ubica un bus cerca del segundo paradero (o el primero) de cada sentido activo
-    const anchor = orderedStops[Math.min(1, orderedStops.length - 1)];
-    const code = `BUS-${String(counter).padStart(2, '0')}`;
-    const plate = `VB-${String(1000 + counter)}`;
+    const anchor = orderedStops[(i - 1) % orderedStops.length];
+    const code = `BUS-${String(i).padStart(2, '0')}`;
+    const plate = `BB-CC-${10 + i}`;
+    const status = isSuspendedSlot ? 'out_of_service' : 'in_service';
+
+    const offsetLat = ((i % 3) - 1) * 0.0004;
+    const offsetLon = (((i + 1) % 3) - 1) * 0.0004;
 
     const [vehicle] = await Vehicle.findOrCreate({
       where: { code },
@@ -37,9 +52,11 @@ async function seedVehicles() {
         plate,
         lineId: route.lineId,
         lineRouteId: route.id,
-        latitude: anchor.latitude + 0.0008,
-        longitude: anchor.longitude - 0.0006,
-        status: 'in_service',
+        latitude: anchor.latitude + offsetLat,
+        longitude: anchor.longitude + offsetLon,
+        status,
+        capacity: isSuspendedSlot ? 35 : 40,
+        operationalStatus: 'operativo',
         lastReportedAt: new Date(),
       },
     });
@@ -47,16 +64,16 @@ async function seedVehicles() {
     await vehicle.update({
       lineId: route.lineId,
       lineRouteId: route.id,
-      latitude: anchor.latitude + 0.0008,
-      longitude: anchor.longitude - 0.0006,
-      status: 'in_service',
+      latitude: anchor.latitude + offsetLat,
+      longitude: anchor.longitude + offsetLon,
+      status,
       lastReportedAt: new Date(),
     });
 
-    counter += 1;
+    if (status === 'in_service') inServiceCount += 1;
   }
 
-  console.log(`Seed de vehículos completado (${counter - 1} buses en servicio)`);
+  console.log(`Seed de vehículos completado (${totalVehicles} vehículos totales, ${inServiceCount} en servicio)`);
 }
 
 seedVehicles()

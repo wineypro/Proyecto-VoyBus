@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
-type ActiveTab = 'home' | 'trip' | 'alerts' | 'shifts';
+type ActiveTab = 'home' | 'trip' | 'alerts' | 'shifts' | 'notifications';
 
 type Props = {
   active: ActiveTab;
@@ -19,8 +19,10 @@ export function DriverNav({ active }: Props) {
   const router = useRouter();
   const { signOut } = useAuth();
 
-  const navigateTo = (tab: ActiveTab, path: string) => {
-    if (tab === active) return;
+  const isTripActive = active === 'home' || active === 'trip';
+
+  const navigateTo = (isCurrent: boolean, path: string) => {
+    if (isCurrent) return;
     router.push(path as never);
   };
 
@@ -33,26 +35,17 @@ export function DriverNav({ active }: Props) {
     <View style={styles.navBar}>
       <StatusBar style="light" />
       <Pressable
-        style={[styles.navTab, active === 'home' && styles.navTabActive]}
-        onPress={() => navigateTo('home', '/(driver)')}
+        style={[styles.navTab, isTripActive && styles.navTabActive]}
+        onPress={() => navigateTo(isTripActive, '/(driver)')}
       >
-        <Text style={[styles.navTabText, active === 'home' && styles.navTabTextActive]}>
-          Inicio
-        </Text>
-      </Pressable>
-
-      <Pressable
-        style={[styles.navTab, active === 'trip' && styles.navTabActive]}
-        onPress={() => navigateTo('trip', '/(driver)')}
-      >
-        <Text style={[styles.navTabText, active === 'trip' && styles.navTabTextActive]}>
+        <Text style={[styles.navTabText, isTripActive && styles.navTabTextActive]}>
           Viaje
         </Text>
       </Pressable>
 
       <Pressable
         style={[styles.navTab, active === 'alerts' && styles.navTabActive]}
-        onPress={() => navigateTo('alerts', '/(driver)')}
+        onPress={() => navigateTo(active === 'alerts', '/(driver)/alerts')}
       >
         <Text style={[styles.navTabText, active === 'alerts' && styles.navTabTextActive]}>
           Alertas
@@ -61,10 +54,21 @@ export function DriverNav({ active }: Props) {
 
       <Pressable
         style={[styles.navTab, active === 'shifts' && styles.navTabActive]}
-        onPress={() => navigateTo('shifts', '/(driver)')}
+        onPress={() => navigateTo(active === 'shifts', '/(driver)/shifts')}
       >
         <Text style={[styles.navTabText, active === 'shifts' && styles.navTabTextActive]}>
           Turnos
+        </Text>
+      </Pressable>
+
+      <Pressable
+        style={[styles.navTab, active === 'notifications' && styles.navTabActive]}
+        onPress={() => navigateTo(active === 'notifications', '/(driver)/notifications')}
+      >
+        <Text
+          style={[styles.navTabText, active === 'notifications' && styles.navTabTextActive]}
+        >
+          Avisos
         </Text>
       </Pressable>
 

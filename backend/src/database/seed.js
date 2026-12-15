@@ -198,7 +198,7 @@ async function seed() {
     where: { userId: demoUser.id, stopId: stopsByCode.P01.id },
   });
 
-  // Cuentas demo de administrador y conductores (esqueleto iteración 2)
+  // Cuentas demo de administrador y conductores
   await User.findOrCreate({
     where: { email: 'admin@voybus.cl' },
     defaults: {
@@ -252,22 +252,43 @@ async function seed() {
     defaults: { value: '10' },
   });
 
-  // Vehículo base y turno de ejemplo para conductor1 (VEH-01 y VEH-03)
-  const [demoVehicle] = await Vehicle.findOrCreate({
-    where: { code: 'BUS-01' },
-    defaults: {
-      code: 'BUS-01',
-      plate: 'BB-CC-11',
-      lineId: linesByCode.L1.id,
-      lineRouteId: routesByKey.L1_IDA.id,
-      latitude: stopsByCode.P01.latitude,
-      longitude: stopsByCode.P01.longitude,
-      status: 'in_service',
-      capacity: 40,
-      operationalStatus: 'operativo',
-      lastReportedAt: new Date(),
-    },
-  });
+  // Catálogo inicial con 10 vehículos (validación de Visualización de vehículos en ERS)
+  const vehiclesSeed = [
+    { code: 'BUS-01', plate: 'BB-CC-11', line: 'L1', route: 'L1_IDA', stop: 'P01', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0, dLon: 0 },
+    { code: 'BUS-02', plate: 'BB-CC-12', line: 'L1', route: 'L1_IDA', stop: 'P03', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0005, dLon: -0.0004 },
+    { code: 'BUS-03', plate: 'BB-CC-13', line: 'L1', route: 'L1_REG', stop: 'P04', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: -0.0004, dLon: 0.0005 },
+    { code: 'BUS-04', plate: 'BB-CC-14', line: 'L1', route: 'L1_REG', stop: 'P02', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0004, dLon: 0.0004 },
+    { code: 'BUS-05', plate: 'BB-CC-15', line: 'L2', route: 'L2_IDA', stop: 'P06', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0006, dLon: -0.0005 },
+    { code: 'BUS-06', plate: 'BB-CC-16', line: 'L2', route: 'L2_IDA', stop: 'P07', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: -0.0005, dLon: -0.0004 },
+    { code: 'BUS-07', plate: 'BB-CC-17', line: 'L2', route: 'L2_REG', stop: 'P09', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0005, dLon: 0.0005 },
+    { code: 'BUS-08', plate: 'BB-CC-18', line: 'L2', route: 'L2_REG', stop: 'P08', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: -0.0004, dLon: 0.0004 },
+    { code: 'BUS-09', plate: 'BB-CC-19', line: 'L3', route: 'L3_IDA', stop: 'P07', status: 'out_of_service', capacity: 35, operationalStatus: 'operativo', dLat: 0.0002, dLon: 0.0002 },
+    { code: 'BUS-10', plate: 'BB-CC-20', line: 'L3', route: 'L3_REG', stop: 'P10', status: 'out_of_service', capacity: 35, operationalStatus: 'operativo con observaciones', dLat: -0.0002, dLon: -0.0002 },
+  ];
+
+  const vehiclesByCode = {};
+  const now = new Date();
+  for (const v of vehiclesSeed) {
+    const anchor = stopsByCode[v.stop];
+    const [vehicle] = await Vehicle.findOrCreate({
+      where: { code: v.code },
+      defaults: {
+        code: v.code,
+        plate: v.plate,
+        lineId: linesByCode[v.line].id,
+        lineRouteId: routesByKey[v.route].id,
+        latitude: anchor.latitude + v.dLat,
+        longitude: anchor.longitude + v.dLon,
+        status: v.status,
+        capacity: v.capacity,
+        operationalStatus: v.operationalStatus,
+        lastReportedAt: now,
+      },
+    });
+    vehiclesByCode[v.code] = vehicle;
+  }
+
+  const demoVehicle = vehiclesByCode['BUS-01'];
 
   const shiftStart = new Date();
   shiftStart.setHours(8, 0, 0, 0);
@@ -344,7 +365,7 @@ async function seed() {
     });
   }
 
-  console.log('Seed completado');
+  console.log('Seed completado (3 líneas, 10 paraderos, 10 vehículos)');
 }
 
 seed()

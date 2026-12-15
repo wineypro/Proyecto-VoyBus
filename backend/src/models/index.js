@@ -20,6 +20,7 @@ const Incident = require('./Incident');
 const Shift = require('./Shift');
 const ShiftTrip = require('./ShiftTrip');
 const Setting = require('./Setting');
+const Notification = require('./Notification');
 
 Line.hasMany(LineRoute, { foreignKey: 'lineId', as: 'routes' });
 LineRoute.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
@@ -87,6 +88,9 @@ Shift.hasMany(ShiftTrip, { foreignKey: 'shiftId', as: 'trips' });
 ShiftTrip.belongsTo(Shift, { foreignKey: 'shiftId', as: 'shift' });
 ShiftTrip.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
 
+User.hasMany(Notification, { foreignKey: 'userId', as: 'notifications' });
+Notification.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
 module.exports = {
   sequelize,
   Role,
@@ -108,4 +112,5 @@ module.exports = {
   Shift,
   ShiftTrip,
   Setting,
+  Notification,
 };
