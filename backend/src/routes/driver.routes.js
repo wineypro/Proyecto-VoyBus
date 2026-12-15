@@ -4,14 +4,6 @@ const driverController = require('../controllers/driver.controller');
 
 const router = Router();
 
-const notImplemented = (req, res) =>
-  res.status(501).json({
-    error: {
-      code: 'NOT_IMPLEMENTED',
-      message: 'Pendiente de implementar',
-    },
-  });
-
 router.use(requireAuth, requireRole('conductor'));
 
 // VEH-01: Gestión del viaje y ubicación GPS
@@ -22,14 +14,14 @@ router.patch('/trips/current/location', driverController.updateCurrentLocation);
 router.post('/trips/current/finish', driverController.finishCurrentTrip);
 
 // VEH-02: Recepción de alertas de parada
-router.get('/alerts', notImplemented);
+router.get('/alerts', driverController.getAlerts);
 
 // VEH-03: Turnos, estado del vehículo e incidencias
-router.get('/shifts', notImplemented);
-router.post('/shifts/:id/start', notImplemented);
-router.post('/shifts/:id/finish', notImplemented);
-router.patch('/vehicle/status', notImplemented);
-router.post('/incidents', notImplemented);
-router.patch('/shifts/:id/justification', notImplemented);
+router.get('/shifts', driverController.listShifts);
+router.post('/shifts/:id/start', driverController.startShift);
+router.post('/shifts/:id/finish', driverController.finishShift);
+router.patch('/vehicle/status', driverController.updateVehicleStatus);
+router.post('/incidents', driverController.createIncident);
+router.patch('/shifts/:id/justification', driverController.updateShiftJustification);
 
 module.exports = router;

@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
-type ActiveTab = 'home' | 'lines' | 'fleet' | 'shifts' | 'monitor';
+type ActiveTab = 'home' | 'lines' | 'fleet' | 'shifts' | 'monitor' | 'notifications';
 
 type Props = {
   active: ActiveTab;
@@ -74,6 +74,17 @@ export function AdminNav({ active }: Props) {
       >
         <Text style={[styles.navTabText, active === 'monitor' && styles.navTabTextActive]}>
           Monitoreo
+        </Text>
+      </Pressable>
+
+      <Pressable
+        style={[styles.navTab, active === 'notifications' && styles.navTabActive]}
+        onPress={() => navigateTo('notifications', '/(admin)/notifications')}
+      >
+        <Text
+          style={[styles.navTabText, active === 'notifications' && styles.navTabTextActive]}
+        >
+          Avisos
         </Text>
       </Pressable>
 
