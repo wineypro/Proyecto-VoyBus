@@ -10,7 +10,8 @@
     "db:seed": "node src/database/seed.js",
     "db:seed:vehicles": "node src/database/seedVehicles.js",
     "db:reset": "node src/database/migrate.js reset && node src/database/seed.js",
-    "sim:vehicles": "node src/database/simulateVehicles.js"
+    "sim:vehicles": "node src/database/simulateVehicles.js",
+    "demo:shift": "node src/database/createDemoShift.js"
   },
   "keywords": [],
   "author": "",

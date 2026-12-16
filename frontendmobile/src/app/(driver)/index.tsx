@@ -31,6 +31,11 @@ import type { Palette } from '@/theme/ThemeContext';
 import { playStopAlertSound } from '@/utils/alertSound';
 
 const GPS_INTERVAL_MS = 5000;
+
+// Modo demostración: con EXPO_PUBLIC_DEMO_GPS=true el viaje se recorre solo, paradero a paradero,
+// en vez de usar el GPS real del teléfono (útil para probar sin salir a la calle).
+const DEMO_GPS = process.env.EXPO_PUBLIC_DEMO_GPS === 'true';
+const DEMO_STEP = 0.15; // fracción de tramo entre paraderos que avanza en cada envío (cada 5 s)
 const ALERTS_INTERVAL_MS = 4000;
 const STALE_MS = 20000;
 
@@ -128,15 +133,40 @@ export default function DriverHomeScreen() {
 
   useEffect(() => {
     seenRequestIdsRef.current.clear();
-  }, [activeTrip?.id]);
+    demoProgressRef.current = 0;
+    demoStopsRef.current = [...(activeTrip?.stops ?? [])]
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((st) => ({ latitude: st.latitude, longitude: st.longitude }));
+  }, [activeTrip?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const demoStopsRef = useRef<{ latitude: number; longitude: number }[]>([]);
+  const demoProgressRef = useRef(0);
+
+  // Siguiente punto del recorrido simulado (se queda en el último paradero al terminar).
+  const nextDemoPoint = () => {
+    const stops = demoStopsRef.current;
+    if (stops.length === 0) return null;
+    const last = stops.length - 1;
+    demoProgressRef.current = Math.min(demoProgressRef.current + DEMO_STEP, last);
+    const p = demoProgressRef.current;
+    const i = Math.min(Math.floor(p), last);
+    const a = stops[i];
+    const b = stops[Math.min(i + 1, last)];
+    const f = p - i;
+    return {
+      latitude: a.latitude + (b.latitude - a.latitude) * f,
+      longitude: a.longitude + (b.longitude - a.longitude) * f,
+    };
+  };
 
   const sendCurrentGps = useCallback(async () => {
     if (sendingRef.current) return;
     sendingRef.current = true;
     try {
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const demo = DEMO_GPS ? nextDemoPoint() : null;
+      const pos = demo
+        ? { coords: demo }
+        : await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const { latitude, longitude } = pos.coords;
       const updated = await updateDriverLocation(latitude, longitude);
       setLastCoords({ latitude: updated.latitude, longitude: updated.longitude });
