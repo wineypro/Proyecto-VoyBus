@@ -7,6 +7,8 @@ const {
   Stop,
   PassengerBoarding,
   StopRequest,
+  Shift,
+  ShiftTrip,
 } = require('../models');
 
 const STEP_INTERVAL_MS = 8000;
@@ -115,8 +117,20 @@ async function startSimulation() {
     `Simulando recorridos independientes de ${tracks.length} buses cada ${STEP_INTERVAL_MS / 1000}s (Ctrl + C para detener)...`,
   );
 
+  // Un bus con viaje real en curso lo mueve su conductor (GPS del celular): el simulador no lo toca.
+  async function busyVehicleIds() {
+    const active = await ShiftTrip.findAll({
+      where: { status: 'in_progress' },
+      attributes: ['id'],
+      include: [{ model: Shift, as: 'shift', attributes: ['vehicleId'] }],
+    });
+    return new Set(active.map((t) => t.shift?.vehicleId).filter(Boolean));
+  }
+
   setInterval(async () => {
+    const busy = await busyVehicleIds();
     for (const track of tracks) {
+      if (busy.has(track.vehicle.id)) continue;
       let currentRoute = track.routes[track.routeIndex];
       track.stopIndex += 1;
 
