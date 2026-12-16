@@ -4,7 +4,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { useAuth } from '@/auth/AuthContext';
 import { useTheme } from '@/theme/ThemeContext';
 
-// Pantalla inicial: con sesión va a la cuenta; sin sesión, al inicio de sesión.
+// Pantalla inicial: con sesión va al panel de su rol; sin sesión, al inicio de sesión.
 export default function Index() {
   const { colors } = useTheme();
   const { user, loading } = useAuth();
@@ -16,5 +16,9 @@ export default function Index() {
       </View>
     );
   }
-  return <Redirect href={user ? '/account' : '/login'} />;
+  if (!user) return <Redirect href="/login" />;
+  // Con sesión guardada, cada rol vuelve a su propio panel (igual que al iniciar sesión).
+  if (user.role === 'administrador') return <Redirect href={'/(admin)' as never} />;
+  if (user.role === 'conductor') return <Redirect href={'/(driver)' as never} />;
+  return <Redirect href="/account" />;
 }

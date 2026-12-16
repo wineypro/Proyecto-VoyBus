@@ -9,6 +9,10 @@ const {
   FavoriteLine,
   FavoriteStop,
   HistoryRecord,
+  Vehicle,
+  Shift,
+  ShiftTrip,
+  Setting,
 } = require('../models');
 const { hashPassword } = require('../utils/password');
 
@@ -24,7 +28,7 @@ async function seed() {
     {
       code: 'L1',
       name: 'Línea 1 · Centro - Costanera',
-      color: '#1B7F5C',
+      color: '#D32F2F',
       status: 'active',
       origin: 'Plaza Colón',
       destination: 'Mall Costanera',
@@ -33,7 +37,7 @@ async function seed() {
     {
       code: 'L2',
       name: 'Línea 2 · Terminal - Universidad',
-      color: '#F2994A',
+      color: '#1976D2',
       status: 'active',
       origin: 'Terminal Norte',
       destination: 'Campus UCN',
@@ -42,7 +46,7 @@ async function seed() {
     {
       code: 'L3',
       name: 'Línea 3 · Hospital - Plaza',
-      color: '#2D9CDB',
+      color: '#7B1FA2',
       status: 'suspended',
       origin: 'Hospital Regional',
       destination: 'Plaza Sotomayor',
@@ -81,6 +85,7 @@ async function seed() {
   // Recorridos por sentido (Ida y Regreso) para cada línea
   const routesData = [
     {
+      key: 'L1_IDA',
       lineCode: 'L1',
       direction: 'Ida · Centro → Costanera',
       operatingDays: 'Lunes a Domingo',
@@ -90,6 +95,7 @@ async function seed() {
       stops: ['P01', 'P02', 'P03', 'P04', 'P05'],
     },
     {
+      key: 'L1_REG',
       lineCode: 'L1',
       direction: 'Regreso · Costanera → Centro',
       operatingDays: 'Lunes a Domingo',
@@ -99,6 +105,7 @@ async function seed() {
       stops: ['P05', 'P04', 'P03', 'P02', 'P01'],
     },
     {
+      key: 'L2_IDA',
       lineCode: 'L2',
       direction: 'Ida · Terminal → Universidad',
       operatingDays: 'Lunes a Sábado',
@@ -108,6 +115,7 @@ async function seed() {
       stops: ['P06', 'P07', 'P01', 'P08', 'P09'],
     },
     {
+      key: 'L2_REG',
       lineCode: 'L2',
       direction: 'Regreso · Universidad → Terminal',
       operatingDays: 'Lunes a Sábado',
@@ -117,6 +125,7 @@ async function seed() {
       stops: ['P09', 'P08', 'P01', 'P07', 'P06'],
     },
     {
+      key: 'L3_IDA',
       lineCode: 'L3',
       direction: 'Ida · Hospital → Plaza',
       operatingDays: 'Lunes a Viernes',
@@ -126,6 +135,7 @@ async function seed() {
       stops: ['P07', 'P01', 'P02', 'P10'],
     },
     {
+      key: 'L3_REG',
       lineCode: 'L3',
       direction: 'Regreso · Plaza → Hospital',
       operatingDays: 'Lunes a Viernes',
@@ -136,6 +146,7 @@ async function seed() {
     },
   ];
 
+  const routesByKey = {};
   for (const r of routesData) {
     const line = linesByCode[r.lineCode];
     const [lineRoute] = await LineRoute.findOrCreate({
@@ -149,6 +160,7 @@ async function seed() {
         destination: r.destination,
       },
     });
+    routesByKey[r.key] = lineRoute;
 
     await RouteStop.destroy({ where: { lineRouteId: lineRoute.id } });
     for (let i = 0; i < r.stops.length; i++) {
@@ -186,6 +198,138 @@ async function seed() {
     where: { userId: demoUser.id, stopId: stopsByCode.P01.id },
   });
 
+  // Cuentas demo de administrador y conductores
+  await User.findOrCreate({
+    where: { email: 'admin@voybus.cl' },
+    defaults: {
+      name: 'Administrador VoyBus',
+      email: 'admin@voybus.cl',
+      phone: '56920000001',
+      passwordHash: demoPasswordHash,
+      roleId: rolesByName.administrador.id,
+      status: 'active',
+      emailVerifiedAt: new Date(),
+      privacyAcceptedAt: new Date(),
+      alias: 'adminvb',
+    },
+  });
+
+  const [driver1] = await User.findOrCreate({
+    where: { email: 'conductor1@voybus.cl' },
+    defaults: {
+      name: 'Carlos Conductor',
+      email: 'conductor1@voybus.cl',
+      phone: '56920000002',
+      driverCode: 'COND-01',
+      passwordHash: demoPasswordHash,
+      roleId: rolesByName.conductor.id,
+      status: 'active',
+      emailVerifiedAt: new Date(),
+      privacyAcceptedAt: new Date(),
+      alias: 'conductor1',
+    },
+  });
+
+  await User.findOrCreate({
+    where: { email: 'conductor2@voybus.cl' },
+    defaults: {
+      name: 'María Conductora',
+      email: 'conductor2@voybus.cl',
+      phone: '56920000003',
+      driverCode: 'COND-02',
+      passwordHash: demoPasswordHash,
+      roleId: rolesByName.conductor.id,
+      status: 'active',
+      emailVerifiedAt: new Date(),
+      privacyAcceptedAt: new Date(),
+      alias: 'conductor2',
+    },
+  });
+
+  // Configuración inicial: margen de tolerancia de atrasos en minutos (ADM-03 / VEH-03)
+  await Setting.findOrCreate({
+    where: { key: 'delay_tolerance_minutes' },
+    defaults: { value: '10' },
+  });
+
+  // Catálogo inicial con 10 vehículos (validación de Visualización de vehículos en ERS)
+  const vehiclesSeed = [
+    { code: 'BUS-01', plate: 'BB-CC-11', line: 'L1', route: 'L1_IDA', stop: 'P01', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0, dLon: 0 },
+    { code: 'BUS-02', plate: 'BB-CC-12', line: 'L1', route: 'L1_IDA', stop: 'P03', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0005, dLon: -0.0004 },
+    { code: 'BUS-03', plate: 'BB-CC-13', line: 'L1', route: 'L1_REG', stop: 'P04', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: -0.0004, dLon: 0.0005 },
+    { code: 'BUS-04', plate: 'BB-CC-14', line: 'L1', route: 'L1_REG', stop: 'P02', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0004, dLon: 0.0004 },
+    { code: 'BUS-05', plate: 'BB-CC-15', line: 'L2', route: 'L2_IDA', stop: 'P06', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0006, dLon: -0.0005 },
+    { code: 'BUS-06', plate: 'BB-CC-16', line: 'L2', route: 'L2_IDA', stop: 'P07', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: -0.0005, dLon: -0.0004 },
+    { code: 'BUS-07', plate: 'BB-CC-17', line: 'L2', route: 'L2_REG', stop: 'P09', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: 0.0005, dLon: 0.0005 },
+    { code: 'BUS-08', plate: 'BB-CC-18', line: 'L2', route: 'L2_REG', stop: 'P08', status: 'in_service', capacity: 40, operationalStatus: 'operativo', dLat: -0.0004, dLon: 0.0004 },
+    { code: 'BUS-09', plate: 'BB-CC-19', line: 'L3', route: 'L3_IDA', stop: 'P07', status: 'out_of_service', capacity: 35, operationalStatus: 'operativo', dLat: 0.0002, dLon: 0.0002 },
+    { code: 'BUS-10', plate: 'BB-CC-20', line: 'L3', route: 'L3_REG', stop: 'P10', status: 'out_of_service', capacity: 35, operationalStatus: 'operativo con observaciones', dLat: -0.0002, dLon: -0.0002 },
+  ];
+
+  const vehiclesByCode = {};
+  const now = new Date();
+  for (const v of vehiclesSeed) {
+    const anchor = stopsByCode[v.stop];
+    const [vehicle] = await Vehicle.findOrCreate({
+      where: { code: v.code },
+      defaults: {
+        code: v.code,
+        plate: v.plate,
+        lineId: linesByCode[v.line].id,
+        lineRouteId: routesByKey[v.route].id,
+        latitude: anchor.latitude + v.dLat,
+        longitude: anchor.longitude + v.dLon,
+        status: v.status,
+        capacity: v.capacity,
+        operationalStatus: v.operationalStatus,
+        lastReportedAt: now,
+      },
+    });
+    vehiclesByCode[v.code] = vehicle;
+  }
+
+  const demoVehicle = vehiclesByCode['BUS-01'];
+
+  const shiftStart = new Date();
+  shiftStart.setHours(8, 0, 0, 0);
+  const shiftEnd = new Date();
+  shiftEnd.setHours(16, 0, 0, 0);
+
+  const existingShift = await Shift.findOne({
+    where: { driverId: driver1.id, vehicleId: demoVehicle.id },
+  });
+
+  if (!existingShift) {
+    const demoShift = await Shift.create({
+      driverId: driver1.id,
+      vehicleId: demoVehicle.id,
+      plannedStartAt: shiftStart,
+      plannedEndAt: shiftEnd,
+      status: 'scheduled',
+    });
+
+    const trip1End = new Date(shiftStart.getTime() + 60 * 60 * 1000);
+    const trip2End = new Date(shiftStart.getTime() + 120 * 60 * 1000);
+
+    await ShiftTrip.create({
+      shiftId: demoShift.id,
+      lineRouteId: routesByKey.L1_IDA.id,
+      sequence: 1,
+      plannedStartAt: shiftStart,
+      plannedEndAt: trip1End,
+      status: 'pending',
+    });
+
+    await ShiftTrip.create({
+      shiftId: demoShift.id,
+      lineRouteId: routesByKey.L1_REG.id,
+      sequence: 2,
+      plannedStartAt: trip1End,
+      plannedEndAt: trip2End,
+      status: 'pending',
+    });
+  }
+
   // Historial de demostración (ACC-07) para la cuenta demo, con fechas relativas a hoy.
   // Se borra y se vuelve a crear para que el seed siga siendo idempotente.
   // Las horas se escriben en hora de Chile (UTC-3 en verano).
@@ -221,7 +365,7 @@ async function seed() {
     });
   }
 
-  console.log('Seed completado');
+  console.log('Seed completado (3 líneas, 10 paraderos, 10 vehículos)');
 }
 
 seed()

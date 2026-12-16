@@ -12,6 +12,15 @@ const FavoriteLine = require('./FavoriteLine');
 const FavoriteStop = require('./FavoriteStop');
 const HistoryRecord = require('./HistoryRecord');
 const OneTimeCode = require('./OneTimeCode');
+const Vehicle = require('./Vehicle');
+const PassengerBoarding = require('./PassengerBoarding');
+const StopRequest = require('./StopRequest');
+const VehicleStatusLog = require('./VehicleStatusLog');
+const Incident = require('./Incident');
+const Shift = require('./Shift');
+const ShiftTrip = require('./ShiftTrip');
+const Setting = require('./Setting');
+const Notification = require('./Notification');
 
 Line.hasMany(LineRoute, { foreignKey: 'lineId', as: 'routes' });
 LineRoute.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
@@ -44,6 +53,44 @@ HistoryRecord.belongsTo(Stop, { foreignKey: 'stopId', as: 'stop' });
 User.hasMany(OneTimeCode, { foreignKey: 'userId', as: 'codes' });
 OneTimeCode.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
+Line.hasMany(Vehicle, { foreignKey: 'lineId', as: 'vehicles' });
+Vehicle.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
+
+LineRoute.hasMany(Vehicle, { foreignKey: 'lineRouteId', as: 'vehicles' });
+Vehicle.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+
+Vehicle.hasMany(PassengerBoarding, { foreignKey: 'vehicleId', as: 'boardings' });
+PassengerBoarding.belongsTo(Vehicle, { foreignKey: 'vehicleId', as: 'vehicle' });
+PassengerBoarding.belongsTo(Line, { foreignKey: 'lineId', as: 'line' });
+PassengerBoarding.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+PassengerBoarding.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
+PassengerBoarding.hasMany(StopRequest, { foreignKey: 'boardingId', as: 'stopRequests' });
+StopRequest.belongsTo(PassengerBoarding, { foreignKey: 'boardingId', as: 'boarding' });
+StopRequest.belongsTo(Vehicle, { foreignKey: 'vehicleId', as: 'vehicle' });
+StopRequest.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+StopRequest.belongsTo(Stop, { foreignKey: 'stopId', as: 'stop' });
+
+Vehicle.hasMany(VehicleStatusLog, { foreignKey: 'vehicleId', as: 'statusLogs' });
+VehicleStatusLog.belongsTo(Vehicle, { foreignKey: 'vehicleId', as: 'vehicle' });
+VehicleStatusLog.belongsTo(User, { foreignKey: 'changedByUserId', as: 'changedBy' });
+
+Vehicle.hasMany(Incident, { foreignKey: 'vehicleId', as: 'incidents' });
+Incident.belongsTo(Vehicle, { foreignKey: 'vehicleId', as: 'vehicle' });
+Incident.belongsTo(User, { foreignKey: 'driverId', as: 'driver' });
+
+User.hasMany(Shift, { foreignKey: 'driverId', as: 'shifts' });
+Shift.belongsTo(User, { foreignKey: 'driverId', as: 'driver' });
+Vehicle.hasMany(Shift, { foreignKey: 'vehicleId', as: 'shifts' });
+Shift.belongsTo(Vehicle, { foreignKey: 'vehicleId', as: 'vehicle' });
+
+Shift.hasMany(ShiftTrip, { foreignKey: 'shiftId', as: 'trips' });
+ShiftTrip.belongsTo(Shift, { foreignKey: 'shiftId', as: 'shift' });
+ShiftTrip.belongsTo(LineRoute, { foreignKey: 'lineRouteId', as: 'lineRoute' });
+
+User.hasMany(Notification, { foreignKey: 'userId', as: 'notifications' });
+Notification.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
 module.exports = {
   sequelize,
   Role,
@@ -57,4 +104,13 @@ module.exports = {
   FavoriteStop,
   HistoryRecord,
   OneTimeCode,
+  Vehicle,
+  PassengerBoarding,
+  StopRequest,
+  VehicleStatusLog,
+  Incident,
+  Shift,
+  ShiftTrip,
+  Setting,
+  Notification,
 };

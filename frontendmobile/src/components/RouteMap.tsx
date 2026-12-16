@@ -2,21 +2,33 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { RouteStopItem } from '@/api/lines';
-import { OsmMap } from '@/components/OsmMap';
+import { MapVehicle, OsmMap } from '@/components/OsmMap';
 import { t } from '@/i18n';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Palette } from '@/theme/ThemeContext';
 
 type Props = {
   stops: RouteStopItem[];
+  vehicles?: MapVehicle[];
   lineColor: string;
   selectedStopId?: number | null;
   onSelectStop?: (stop: RouteStopItem) => void;
+  onSelectVehicle?: (vehicleId: number) => void;
 };
 
-const MAP_HEIGHT = 300;
+const MAP_HEIGHT = 420;
 
-export function RouteMap({ stops, lineColor, selectedStopId, onSelectStop }: Props) {
+// Gris neutro para los paraderos: se distingue de la ruta, que usa el color de la línea.
+const STOP_COLOR = '#37474F';
+
+export function RouteMap({
+  stops,
+  vehicles = [],
+  lineColor,
+  selectedStopId,
+  onSelectStop,
+  onSelectVehicle,
+}: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -36,9 +48,10 @@ export function RouteMap({ stops, lineColor, selectedStopId, onSelectStop }: Pro
           latitude: s.latitude,
           longitude: s.longitude,
         }))}
+        vehicles={vehicles}
         path={stops.map((s) => ({ latitude: s.latitude, longitude: s.longitude }))}
         pathColor={lineColor}
-        markerColor={lineColor}
+        markerColor={STOP_COLOR}
         selectedColor={colors.accent}
         textColor={colors.text}
         selectedId={selectedStop?.id ?? null}
@@ -46,6 +59,7 @@ export function RouteMap({ stops, lineColor, selectedStopId, onSelectStop }: Pro
           const stop = stops.find((s) => s.id === id);
           if (stop) onSelectStop?.(stop);
         }}
+        onSelectVehicle={onSelectVehicle}
       />
 
       {selectedStop && (

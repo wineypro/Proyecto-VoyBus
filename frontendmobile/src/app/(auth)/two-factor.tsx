@@ -38,7 +38,7 @@ export default function TwoFactorScreen() {
     setSubmitting(true);
     try {
       await completeTwoFactor((challenge ?? '').toString(), code);
-      router.replace('/account');
+      router.replace('/'); // la pantalla inicial lleva a cada rol a su panel
     } catch (e) {
       setExpired(e instanceof ApiError && e.code === 'CHALLENGE_EXPIRED');
       setError(describeError(e));
